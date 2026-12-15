@@ -438,6 +438,28 @@ static class Detector
         return "Камера відповідає, але відомого відеопотоку не знайдено.";
     }
 
+    // «Опитати ONVIF»: лише вказаний ONVIF-порт (як «Загрузить конфигурации» в інших програмах).
+    // З камери беруться адреси RTSP основного й додаткового потоків (GetStreamUri) і адреса служби повороту. Не з UI-потоку.
+    public static string FromOnvif(Camera cam)
+    {
+        if (cam.Host.Trim().Length == 0) return "Вкажіть адресу камери.";
+        cam.Host = cam.Host.Trim();
+        int port = cam.OnvifPort;
+        if (port <= 0) return "Вкажіть ONVIF-порт камери (часто 80, 8000, 8080 або 2020 у Tapo).";
+        if (OpenPorts(cam.Host, new[] { port }, 2000).Count == 0) return "ONVIF-порт " + port + " закритий або камера не відповідає.";
+        var paths = new List<string>();
+        if (!string.IsNullOrEmpty(cam.OnvifPath)) paths.Add(cam.OnvifPath.TrimStart('/'));
+        foreach (var p in OnvifPaths) if (!paths.Contains(p)) paths.Add(p);
+        bool authFailed = false;
+        foreach (var p in paths)
+        {
+            string r = TryOnvif(cam, port, p, ref authFailed);
+            if (r != null) return r;
+            if (authFailed) return "Камера відповіла через ONVIF, але логін або пароль не підходить.";
+        }
+        return "На порту " + port + " не знайдено ONVIF (або камера не віддала адрес потоків).";
+    }
+
     // Камери з двома об'єктивами (як Dahua P5D, Imou Cruiser Dual) віддають другий як channel=2.
     static string SecondLens(Camera cam)
     {

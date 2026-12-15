@@ -14,7 +14,7 @@ class SettingsForm : Form
     readonly NumericUpDown port, onvifPort;
     readonly CheckBox showPass, enabled;
     readonly Label mainLabel, subLabel, portLabel, urlPreview, status;
-    readonly Button detect, add, range, remove, up, down;
+    readonly Button detect, onvifQuery, add, range, remove, up, down;
     readonly Dictionary<Camera, string> notes = new Dictionary<Camera, string>();
     readonly HashSet<Camera> detecting = new HashSet<Camera>();
     bool loading;
@@ -87,7 +87,13 @@ class SettingsForm : Form
         Row(fields, portLabel, port, null);
         Row(fields, mainLabel, main, null);
         Row(fields, subLabel, sub, null);
-        Row(fields, "ONVIF-порт (поворот)", onvifPort, new Label { Text = "0 — без повороту", AutoSize = true, ForeColor = Color.DimGray, Anchor = AnchorStyles.Left });
+        onvifQuery = new Button { Text = "Опитати ONVIF", AutoSize = true, Padding = new Padding(4, 0, 4, 0), Margin = new Padding(8, 0, 0, 0) };
+        new ToolTip().SetToolTip(onvifQuery, "Взяти з камери через ONVIF адреси потоків RTSP (основного й для сітки) і поворот");
+        // Кнопка — поруч із полем порту (у тій самій колонці), щоб не розширювати колонку підказок.
+        var onvifRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Left, Margin = new Padding(0) };
+        onvifPort.Margin = new Padding(0, 3, 0, 0);
+        onvifRow.Controls.Add(onvifPort); onvifRow.Controls.Add(onvifQuery);
+        Row(fields, "ONVIF-порт (поворот)", onvifRow, new Label { Text = "0 — без повороту", AutoSize = true, ForeColor = Color.DimGray, Anchor = AnchorStyles.Left });
         Row(fields, "", enabled, null);
         var detectRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 0) };
         detectRow.Controls.Add(detect);
@@ -130,6 +136,7 @@ class SettingsForm : Form
         up.Click += (s, e) => MoveCamera(-1);
         down.Click += (s, e) => MoveCamera(1);
         detect.Click += (s, e) => { if (Cur != null) Detect(new List<Camera> { Cur }); };
+        onvifQuery.Click += (s, e) => { if (Cur != null) Detect(new List<Camera> { Cur }, true); };
         ok.Click += (s, e) => Accept();
 
         if (Cameras.Count > 0) list.SelectedIndex = 0; else LoadFields();
@@ -173,7 +180,7 @@ class SettingsForm : Form
             onvifPort.Value = Math.Max(0, Math.Min(65535, c.OnvifPort));
             enabled.Checked = c.Enabled;
             string note; status.Text = notes.TryGetValue(c, out note) ? note : "";
-            detect.Enabled = !detecting.Contains(c);
+            detect.Enabled = onvifQuery.Enabled = !detecting.Contains(c);
         }
         UpdateLabels();
         UpdateButtons();
@@ -318,19 +325,22 @@ class SettingsForm : Form
     }
 
     // Автовизначення у фоні: по черзі для кожної камери. Знахідки переносяться в налаштування камери.
-    void Detect(List<Camera> cams)
+    void Detect(List<Camera> cams) { Detect(cams, false); }
+
+    // onvifOnly: лише опитати вказаний ONVIF-порт (кнопка «Опитати ONVIF»).
+    void Detect(List<Camera> cams, bool onvifOnly)
     {
         foreach (var c in cams) { detecting.Add(c); notes[c] = "Очікує перевірки…"; }
-        if (Cur != null && cams.Contains(Cur)) { detect.Enabled = false; status.Text = notes[Cur]; }
+        if (Cur != null && cams.Contains(Cur)) { detect.Enabled = false; onvifQuery.Enabled = false; status.Text = notes[Cur]; }
         var t = new Thread(() =>
         {
             foreach (var c in cams)
             {
                 Camera probe = null;
-                Invoke2(() => { notes[c] = "Перевіряю " + c.Host + "…"; probe = c.Clone(); ShowNote(c); });
+                Invoke2(() => { notes[c] = (onvifOnly ? "Опитую ONVIF " : "Перевіряю ") + c.Host + "…"; probe = c.Clone(); ShowNote(c); });
                 if (probe == null) return;
                 string result;
-                try { result = Detector.Run(probe); }
+                try { result = onvifOnly ? Detector.FromOnvif(probe) : Detector.Run(probe); }
                 catch (Exception ex) { result = "Помилка: " + ex.Message; }
                 Invoke2(() =>
                 {
