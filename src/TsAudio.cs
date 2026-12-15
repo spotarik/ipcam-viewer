@@ -1,5 +1,5 @@
 // Звук у записах з карти пам'яті Tapo.
-// Камера кладе звук G.711 μ-law у MPEG-TS з нестандартним типом потоку 0x90 або 0x91, і VLC такого потоку не бачить:
+// Камера кладе звук G.711 (μ-law або A-law — залежить від камери й прошивки) у MPEG-TS з нестандартним типом потоку 0x90 або 0x91, і VLC такого потоку не бачить:
 // записи грали без звуку. Тут, на шляху до VLC, звук переписується у стандартний для TS формат
 // SMPTE 302M (PCM 48 кГц, 16 біт, стерео): μ-law розкодовується, частота підіймається до 48 кГц, у PMT
 // тип потоку стає 0x06 з реєстрацією «BSSD». Відео й решта пакетів ідуть без змін.
@@ -17,6 +17,19 @@ sealed class TsAudioFix
     byte[] prevSamples; long prevPts = -1;
     int rate;
     int cc;
+    // μ-law чи A-law: тип потоку цього не каже (C530WS з тим самим 0x90 пише то μ-law, то A-law),
+    // тож визначаємо за самими байтами. Тихий звук у μ-law — байти 0x7x/0xFx, в A-law — 0x5x/0xDx.
+    long votesU, votesA;
+    bool Alaw { get { return votesA > votesU; } }
+    void Vote(byte[] s)
+    {
+        foreach (byte x in s)
+        {
+            int hi = x & 0x70;
+            if (hi == 0x70 || hi == 0x60) votesU++;
+            else if (hi == 0x50 || hi == 0x40) votesA++;
+        }
+    }
     public bool Active { get { return audioPid >= 0; } }
 
     // Обробити шматок потоку; повертає, що віддати VLC.
@@ -122,6 +135,7 @@ sealed class TsAudioFix
         var samples = new byte[len - 9 - hl];
         Buffer.BlockCopy(d, 9 + hl, samples, 0, samples.Length);
         if (pts < 0 || samples.Length == 0) return;
+        Vote(samples);
         if (prevSamples != null && rate == 0)
         {
             long dt = (pts - prevPts) & ((1L << 33) - 1);
@@ -148,6 +162,19 @@ sealed class TsAudioFix
         }
         return t;
     }
+    static readonly short[] Alawt = BuildAlaw();
+    static short[] BuildAlaw()
+    {
+        var t = new short[256];
+        for (int i = 0; i < 256; i++)
+        {
+            int a = i ^ 0x55;
+            int seg = (a >> 4) & 7, v = (a & 0x0f) << 4;
+            v = seg == 0 ? v + 8 : seg == 1 ? v + 0x108 : (v + 0x108) << (seg - 1);
+            t[i] = (short)((a & 0x80) != 0 ? v : -v);
+        }
+        return t;
+    }
     static readonly byte[] Rev = BuildRev();
     static byte[] BuildRev() { var r = new byte[256]; for (int i = 0; i < 256; i++) { int x = 0; for (int k = 0; k < 8; k++) if ((i & (1 << k)) != 0) x |= 0x80 >> k; r[i] = (byte)x; } return r; }
 
@@ -160,11 +187,11 @@ sealed class TsAudioFix
         // Заголовок AES3: розмір, 2 канали, 16 біт.
         pl[0] = (byte)(size >> 8); pl[1] = (byte)size; pl[2] = 0; pl[3] = 0;
         int w = 4;
-        int last = Ulaw[ulaw[0]];
+        var tab = Alaw ? Alawt : Ulaw;
         for (int i = 0; i < ulaw.Length; i++)
         {
-            int cur = Ulaw[ulaw[i]];
-            int next = i + 1 < ulaw.Length ? Ulaw[ulaw[i + 1]] : cur;
+            int cur = tab[ulaw[i]];
+            int next = i + 1 < ulaw.Length ? tab[ulaw[i + 1]] : cur;
             for (int k = 0; k < up; k++)
             {
                 int v = cur + (next - cur) * k / up; // лінійна інтерполяція до 48 кГц
