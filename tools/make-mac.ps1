@@ -1,11 +1,11 @@
-﻿# Збірка «Камери.app» для macOS (Apple Silicon) з Windows і zip-архів для перенесення на Mac.
+﻿# Збірка «Мої камери.app» для macOS (Apple Silicon) з Windows і zip-архів для перенесення на Mac.
 # Пароль і cameras.ini в архів не потрапляють: у Mac налаштування лежать у ~/Library/Application Support/CctvViewer.
 param([string]$Rid = 'osx-arm64', [switch]$NoBuild)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $dotnet = Join-Path $root '.dotnet\dotnet.exe'
 $pub = Join-Path $root "dist\mac\publish-$Rid"
-$app = Join-Path $root 'dist\mac\Камери.app'
+$app = Join-Path $root 'dist\mac\Мої камери.app'
 # Номер версії — один на Windows і Mac: AppInfo.Version у src\Updater.cs.
 $ver = [regex]::Match((Get-Content (Join-Path $root 'src\Updater.cs') -Raw -Encoding UTF8), 'Version = "([^"]+)"').Groups[1].Value
 if (-not $ver) { throw 'не знайдено AppInfo.Version у src\Updater.cs' }
@@ -57,8 +57,8 @@ $plist = @"
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Камери</string>
-  <key>CFBundleDisplayName</key><string>Камери</string>
+  <key>CFBundleName</key><string>Мої камери</string>
+  <key>CFBundleDisplayName</key><string>Мої камери</string>
   <key>CFBundleIdentifier</key><string>io.github.spotarik.ipcamviewer</string>
   <key>CFBundleExecutable</key><string>CctvViewer</string>
   <key>CFBundleIconFile</key><string>app.icns</string>

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Встановлення програми «Камери» для поточного користувача (права адміністратора не потрібні,
+# Встановлення програми «Мої камери» для поточного користувача (права адміністратора не потрібні,
 # лише для встановлення VLC, якщо його ще немає).
 #   bash install.sh             — встановити
 #   bash install.sh --update PID — оновлення з самої програми: дочекатися її виходу, замінити файли, запустити знову
@@ -56,7 +56,7 @@ ln -sf "$DEST/app/CctvViewer" "$BIN/cctv-viewer"
 cat > "$APPS/cctv-viewer.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Камери
+Name=Мої камери
 GenericName=Відеоспостереження
 Comment=Перегляд IP-камер відеоспостереження
 Exec="$DEST/app/CctvViewer"
@@ -74,7 +74,7 @@ if [ $UPDATE = 1 ]; then
 fi
 
 echo
-echo "Готово. «Камери» є в меню програм; з терміналу: cctv-viewer"
+echo "Готово. «Мої камери» є в меню програм; з терміналу: cctv-viewer"
 echo "Налаштування камер: ~/.config/CctvViewer. Видалити: bash \"$DEST/uninstall.sh\""
 read -r -p "Запустити зараз? [Т/н] " a
 case "$a" in [nNнН]*) ;; *) (cd "$HOME" && setsid "$DEST/app/CctvViewer" >/dev/null 2>&1 < /dev/null &) ;; esac

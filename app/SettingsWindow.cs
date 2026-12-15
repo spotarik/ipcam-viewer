@@ -89,13 +89,18 @@ class SettingsWindow : Window
         var ok = new Button { Content = "Зберегти", IsDefault = true, MinWidth = 100, HorizontalContentAlignment = HorizontalAlignment.Center };
         var cancel = new Button { Content = "Скасувати", IsCancel = true, MinWidth = 100, HorizontalContentAlignment = HorizontalAlignment.Center };
         // Оновлення програми — ліворуч від «Зберегти».
-        var update = new Button { Content = "Перевірити оновлення (версія " + AppInfo.Version + ")", Margin = new Thickness(0, 0, 24, 0) };
-        update.Click += (s, e) => { var h = CheckUpdates; if (h != null) h(this); };
-        bottom.Children.Add(update);
         bottom.Children.Add(ok); bottom.Children.Add(cancel);
+        // Ліворуч, окремо від налаштувань камер: оновлення програми і версія.
+        var update = new Button { Content = "Перевірити оновлення" };
+        update.Click += (s, e) => { var h = CheckUpdates; if (h != null) h(this); };
+        var updateBox = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(12, 6, 12, 12) };
+        updateBox.Children.Add(update);
+        updateBox.Children.Add(new TextBlock { Text = "Версія " + AppInfo.Version, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 });
+        var bottomBar = new Grid();
+        bottomBar.Children.Add(updateBox); bottomBar.Children.Add(bottom);
 
         var dock = new DockPanel();
-        DockPanel.SetDock(bottom, Dock.Bottom); dock.Children.Add(bottom);
+        DockPanel.SetDock(bottomBar, Dock.Bottom); dock.Children.Add(bottomBar);
         DockPanel.SetDock(left, Dock.Left); dock.Children.Add(left);
         dock.Children.Add(scroll);
         Content = dock;

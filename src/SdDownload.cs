@@ -52,11 +52,11 @@ class SdDownload
         {
             stream = new TapoStream(host, password, userId, camFrom, camTo);
             stream.Open();
-            var s = stream; var rb = new byte[1 << 16];
+            var s = stream; var sr = new TsAudioReader(stream); var rb = new byte[1 << 16]; // sr — зі звуком, зрозумілим VLC (див. TsAudio.cs)
             openCb = (IntPtr o, out IntPtr datap, out ulong sizep) => { datap = o; sizep = ulong.MaxValue; return 0; };
             readCb = (o, buf, len) =>
             {
-                int n = s.Read(rb, 0, (int)Math.Min((ulong)rb.Length, (ulong)len));
+                int n = sr.Read(rb, 0, (int)Math.Min((ulong)rb.Length, (ulong)len));
                 if (n > 0) Marshal.Copy(rb, 0, buf, n);
                 return (IntPtr)n;
             };

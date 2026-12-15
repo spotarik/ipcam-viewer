@@ -60,9 +60,10 @@ sealed class LocalRelay : IDisposable
             var h = Encoding.ASCII.GetBytes("HTTP/1.0 200 OK\r\nContent-Type: video/mp2t\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n");
             ns.Write(h, 0, h.Length);
             var buf = new byte[1 << 16];
+            var reader = new TsAudioReader(stream); // звук камери — у формат, який розуміє VLC (див. TsAudio.cs)
             while (!closed && current == c)
             {
-                int n = stream.Read(buf, 0, buf.Length);
+                int n = reader.Read(buf, 0, buf.Length);
                 if (n <= 0) break;
                 ns.Write(buf, 0, n);
             }

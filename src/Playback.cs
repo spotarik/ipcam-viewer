@@ -302,7 +302,10 @@ class PlaybackForm : Form, IMessageFilter
     readonly ZoomStage stage;
     readonly Panel top, right, center;
     readonly ComboBox speedBox;
-    readonly Button fsButton;
+    readonly Button fsButton, muteButton;
+    // Звук: вимикаємо доріжкою плеєра (libvlc_audio_set_mute у Windows глушить усю програму). Вибір діє до кінця сеансу.
+    static bool muted;
+    int audioTrack = -1;
     // Швидкість: 2× віддає сама камера (scale 2/1), повільніше — VLC сповільнює відтворення.
     static readonly double[] Speeds = { 0.25, 0.5, 1, 2 };
     double speed = 1, posFactor = 1; // posFactor: секунд запису на секунду часу плеєра
@@ -399,9 +402,11 @@ class PlaybackForm : Form, IMessageFilter
         new ToolTip().SetToolTip(speedBox, "Швидкість відтворення ([ і ] — повільніше / швидше)");
         fsButton = Btn("⛶", "Повний екран (F11 або подвійний клік по відео; Esc — вийти)");
         fsButton.Font = new Font("Segoe UI Symbol", 10f);
+        muteButton = Btn(muted ? "🔇" : "🔊", "Звук увімкнути / вимкнути (M)");
+        muteButton.Font = new Font("Segoe UI Emoji", 9.5f);
         saveButton = Btn("Зберегти на ПК…", "Зберегти вибрану подію або проміжок часу у файл MP4 на комп'ютері");
         saveButton.Width = 150; saveButton.Margin = new Padding(14, 0, 0, 0);
-        controls.Controls.AddRange(new Control[] { playButton, speedBox, fsButton, timeLabel, saveButton, hint });
+        controls.Controls.AddRange(new Control[] { playButton, muteButton, speedBox, fsButton, timeLabel, saveButton, hint });
         bottom.Controls.Add(timeline); bottom.Controls.Add(controls);
         center.Controls.Add(stage); center.Controls.Add(bottom);
 
@@ -441,6 +446,7 @@ class PlaybackForm : Form, IMessageFilter
         playButton.Click += (s, e) => TogglePause();
         speedBox.SelectedIndexChanged += (s, e) => SetSpeed(Speeds[speedBox.SelectedIndex]);
         fsButton.Click += (s, e) => ToggleFullscreen();
+        muteButton.Click += (s, e) => ToggleMute();
         stage.DoubleClicked += (s, e) => ToggleFullscreen();
         Application.AddMessageFilter(this);
         FormClosed += (s, e) => Application.RemoveMessageFilter(this);
@@ -449,6 +455,7 @@ class PlaybackForm : Form, IMessageFilter
         {
             if (e.KeyCode == Keys.Space && !(ActiveControl is ComboBox)) { TogglePause(); e.Handled = true; }
             else if (e.KeyCode == Keys.F11) { ToggleFullscreen(); e.Handled = true; }
+            else if (e.KeyCode == Keys.M && !(ActiveControl is ComboBox)) { ToggleMute(); e.Handled = true; }
             else if (e.KeyCode == Keys.OemOpenBrackets || e.KeyCode == Keys.OemCloseBrackets)
             {
                 int i = speedBox.SelectedIndex + (e.KeyCode == Keys.OemCloseBrackets ? 1 : -1);
@@ -609,7 +616,7 @@ class PlaybackForm : Form, IMessageFilter
         StopPlayback(false);
         paused = false; playButton.Text = PauseGlyph;
         playStart = t; timeline.Playhead = t; timeline.Invalidate();
-        stage.Reset();
+        stage.Reset(); audioTrack = -1;
         double sp = speed; posFactor = sp >= 2 ? 2 : 1;
         timeLabel.Text = t.ToString("HH:mm:ss");
         SetStatus("підключення до відео…");
@@ -678,6 +685,21 @@ class PlaybackForm : Form, IMessageFilter
         paused = !paused;
         LibVlc.libvlc_media_player_set_pause(player, paused ? 1 : 0);
         playButton.Text = paused ? "▶" : PauseGlyph;
+    }
+
+    void ToggleMute()
+    {
+        muted = !muted;
+        muteButton.Text = muted ? "🔇" : "🔊";
+        if (player != IntPtr.Zero) EnforceAudio(player);
+    }
+
+    // Доріжка звуку з'являється, коли VLC розбере потік, тож перевіряємо щопівсекунди.
+    void EnforceAudio(IntPtr p)
+    {
+        int cur = LibVlc.libvlc_audio_get_track(p);
+        if (muted) { if (cur != -1) { audioTrack = cur; LibVlc.libvlc_audio_set_track(p, -1); } }
+        else if (cur == -1 && audioTrack >= 0) LibVlc.libvlc_audio_set_track(p, audioTrack);
     }
 
     static string SpeedText(double s) { return s == 0.25 ? "¼×" : s == 0.5 ? "½×" : s.ToString("0", CultureInfo.InvariantCulture) + "×"; }
@@ -789,6 +811,7 @@ class PlaybackForm : Form, IMessageFilter
         IntPtr p = player;
         var st = stream;
         if (p == IntPtr.Zero) return;
+        EnforceAudio(p);
         long ms = LibVlc.libvlc_media_player_get_time(p);
         if (ms > 0)
         {

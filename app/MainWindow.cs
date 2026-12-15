@@ -146,7 +146,7 @@ class MainWindow : Window
     {
         SettingsWindow.CheckUpdates = w => CheckUpdates(true, w);
         this.cfg = cfg; this.vlc = vlc;
-        Title = "Камери"; Background = Brushes.Black;
+        Title = AppInfo.Title; Background = Brushes.Black;
         Width = 1280; Height = 760; MinWidth = 400; MinHeight = 260;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         try { Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://CctvViewer/Assets/app.ico"))); } catch { }
@@ -592,7 +592,7 @@ class MainWindow : Window
                 string notes = Updater.ShortNotes(u, 700);
                 if (OperatingSystem.IsLinux()) { LinuxUpdate(owner, u, notes); return; }
                 string answer = await MessageWindow.Show(owner, "Доступна нова версія " + u.Version + " (у вас " + AppInfo.Version + ")." + (notes.Length > 0 ? "\n\n" + notes : "") +
-                    "\n\nВідкрити сторінку завантаження? Завантажте архів, розпакуйте й перетягніть «Камери» в «Програми» із заміною. Налаштування камер збережуться.",
+                    "\n\nВідкрити сторінку завантаження? Завантажте архів, розпакуйте й перетягніть «Мої камери» в «Програми» (стару «Камери», якщо є, можна видалити). Налаштування камер збережуться.",
                     "Відкрити сторінку", "Пізніше");
                 if (answer == "Відкрити сторінку") Shell.OpenUrl(string.IsNullOrEmpty(u.PageUrl) ? AppInfo.ReleasesPage : u.PageUrl);
             });
@@ -710,7 +710,7 @@ class MainWindow : Window
         single.Start();
         single.UpdateAuth();
         UpdateMarks();
-        Title = "Камери — " + cam.Name + " (подвійний клік або Esc — назад до сітки)";
+        Title = AppInfo.Title + " — " + cam.Name + " (подвійний клік або Esc — назад до сітки)";
     }
 
     void ShowGrid()
@@ -726,7 +726,7 @@ class MainWindow : Window
         root.Children.Remove(old);
         grid.IsVisible = true;
         foreach (var t in tiles) t.Start();
-        Title = "Камери";
+        Title = AppInfo.Title;
         RecordingTick();
         UpdateMarks();
     }

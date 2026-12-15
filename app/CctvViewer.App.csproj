@@ -12,7 +12,7 @@
     <AssemblyName>CctvViewer</AssemblyName>
     <RootNamespace>CctvViewer</RootNamespace>
     <Product>Камери</Product>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <ApplicationIcon>..\src\app.ico</ApplicationIcon>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
@@ -33,6 +33,7 @@
     <Compile Include="..\src\SdEvents.cs" Link="Shared\SdEvents.cs" />
     <Compile Include="..\src\SdDownload.cs" Link="Shared\SdDownload.cs" />
     <Compile Include="..\src\LocalRelay.cs" Link="Shared\LocalRelay.cs" />
+    <Compile Include="..\src\TsAudio.cs" Link="Shared\TsAudio.cs" />
     <Compile Include="..\src\LiveLog.cs" Link="Shared\LiveLog.cs" />
     <Compile Include="..\src\Updater.cs" Link="Shared\Updater.cs" />
     <AvaloniaResource Include="..\src\app.ico" Link="Assets\app.ico" />

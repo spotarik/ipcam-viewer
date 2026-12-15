@@ -170,6 +170,10 @@ class PlaybackWindow : Window
     readonly Button saveButton = new Button { Content = "Зберегти на ПК…", Margin = new Thickness(14, 0, 0, 0) };
     readonly ComboBox speedBox = new ComboBox { Width = 76, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly Button fsButton = new Button { Content = "⛶", Width = 40, Margin = new Thickness(6, 0, 0, 0) };
+    readonly Button muteButton = new Button { Width = 40, Margin = new Thickness(6, 0, 0, 0) };
+    // Звук: вимикаємо доріжкою плеєра (libvlc_audio_set_mute у Windows глушить усю програму). Вибір діє до кінця сеансу.
+    static bool muted;
+    int audioTrack = -1;
     // Швидкість: 2× віддає сама камера (scale 2/1), повільніше — VLC сповільнює відтворення.
     static readonly double[] Speeds = { 0.25, 0.5, 1, 2 };
     double speed = 1, posFactor = 1; // posFactor: секунд запису на секунду часу плеєра
@@ -246,11 +250,13 @@ class PlaybackWindow : Window
         speedBox.ItemsSource = Speeds.Select(SpeedText).ToList();
         speedBox.SelectedIndex = Array.IndexOf(Speeds, 1.0);
         ToolTip.SetTip(speedBox, "Швидкість відтворення ([ і ] — повільніше / швидше)");
+        muteButton.Content = muted ? "🔇" : "🔊";
+        ToolTip.SetTip(muteButton, "Звук увімкнути / вимкнути (M)");
         ToolTip.SetTip(fsButton, "Повний екран (F11 або подвійний клік по відео; Esc — вийти)");
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 4) };
         ToolTip.SetTip(playButton, "Пауза / продовжити (пробіл)");
         ToolTip.SetTip(saveButton, "Зберегти вибрану подію або проміжок часу у файл MP4 на комп'ютері");
-        controls.Children.Add(playButton); controls.Children.Add(speedBox); controls.Children.Add(fsButton); controls.Children.Add(timeLabel); controls.Children.Add(saveButton);
+        controls.Children.Add(playButton); controls.Children.Add(muteButton); controls.Children.Add(speedBox); controls.Children.Add(fsButton); controls.Children.Add(timeLabel); controls.Children.Add(saveButton);
         controls.Children.Add(new TextBlock { Text = "Шкала: клік — відтворити звідси, колесо — масштаб. Відео: колесо — наближення, подвійний клік — повний екран", TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Color.FromRgb(120, 120, 120)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
         var bottom = new StackPanel { Margin = new Thickness(0, 0, 0, 0) };
         bottom.Children.Add(controls); bottom.Children.Add(timeline);
@@ -281,11 +287,13 @@ class PlaybackWindow : Window
         playButton.Click += (s, e) => TogglePause();
         speedBox.SelectionChanged += (s, e) => { if (speedBox.SelectedIndex >= 0) SetSpeed(Speeds[speedBox.SelectedIndex]); };
         fsButton.Click += (s, e) => ToggleFullscreen();
+        muteButton.Click += (s, e) => ToggleMute();
         saveButton.Click += (s, e) => SaveClicked(null);
         KeyDown += (s, e) =>
         {
             if (e.Key == Key.Space && !(e.Source is ComboBox) && !(e.Source is TextBox)) { TogglePause(); e.Handled = true; }
             else if (e.Key == Key.F11) { ToggleFullscreen(); e.Handled = true; }
+            else if (e.Key == Key.M && !(e.Source is TextBox) && !(e.Source is ComboBox)) { ToggleMute(); e.Handled = true; }
             else if ((e.Key == Key.OemOpenBrackets || e.Key == Key.OemCloseBrackets) && !(e.Source is TextBox))
             {
                 int i = speedBox.SelectedIndex + (e.Key == Key.OemCloseBrackets ? 1 : -1);
@@ -455,7 +463,7 @@ class PlaybackWindow : Window
         StopPlayback(false);
         paused = false; playButton.Content = "⏸";
         playStart = t; timeline.Playhead = t; timeline.InvalidateVisual();
-        video.Zoom = 0; video.Cx = video.Cy = 0.5;
+        video.Zoom = 0; video.Cx = video.Cy = 0.5; audioTrack = -1;
         double sp = speed; posFactor = sp >= 2 ? 2 : 1;
         timeLabel.Text = t.ToString("HH:mm:ss");
         SetStatus("підключення до відео…");
@@ -513,6 +521,21 @@ class PlaybackWindow : Window
             });
         }
         if (clear) { video.Clear(); hintText.IsVisible = true; }
+    }
+
+    void ToggleMute()
+    {
+        muted = !muted;
+        muteButton.Content = muted ? "🔇" : "🔊";
+        if (player != IntPtr.Zero) EnforceAudio(player);
+    }
+
+    // Доріжка звуку з'являється, коли VLC розбере потік, тож перевіряємо щопівсекунди.
+    void EnforceAudio(IntPtr p)
+    {
+        int cur = LibVlc.libvlc_audio_get_track(p);
+        if (muted) { if (cur != -1) { audioTrack = cur; LibVlc.libvlc_audio_set_track(p, -1); } }
+        else if (cur == -1 && audioTrack >= 0) LibVlc.libvlc_audio_set_track(p, audioTrack);
     }
 
     static string SpeedText(double s) { return s == 0.25 ? "¼×" : s == 0.5 ? "½×" : s.ToString("0", CultureInfo.InvariantCulture) + "×"; }
@@ -604,6 +627,7 @@ class PlaybackWindow : Window
         var st = stream;
         if (p == IntPtr.Zero) return;
         if (video.HasFrame) hintText.IsVisible = false;
+        EnforceAudio(p);
         long ms = LibVlc.libvlc_media_player_get_time(p);
         if (ms > 0)
         {

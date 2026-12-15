@@ -97,16 +97,22 @@ class SettingsForm : Form
         fields.RowCount++; fields.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         // Унизу: зберегти / скасувати.
-        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(10, 6, 10, 10) };
+        // Унизу: ліворуч — оновлення програми (окремо від налаштувань камер), праворуч — зберегти / скасувати.
+        var bottomBar = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, RowCount = 1, Padding = new Padding(10, 6, 10, 10) };
+        bottomBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); bottomBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         var cancel = new Button { Text = "Скасувати", DialogResult = DialogResult.Cancel, AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
         var ok = new Button { Text = "Зберегти", AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
-        // Ліворуч від «Зберегти»: оновлення програми.
-        var update = new Button { Text = "Перевірити оновлення (версія " + AppInfo.Version + ")", AutoSize = true, Padding = new Padding(8, 2, 8, 2), Margin = new Padding(3, 3, 24, 3) };
+        var update = new Button { Text = "Перевірити оновлення", AutoSize = true, Padding = new Padding(8, 2, 8, 2), Margin = new Padding(0, 3, 3, 3) };
         update.Click += (s, e) => UpdateUi.Check(this, true);
-        bottom.Controls.Add(cancel); bottom.Controls.Add(ok); bottom.Controls.Add(update);
+        var verLabel = new Label { Text = "Версія " + AppInfo.Version, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(8, 9, 0, 0) };
+        var updateBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        updateBox.Controls.Add(update); updateBox.Controls.Add(verLabel);
+        bottom.Controls.Add(cancel); bottom.Controls.Add(ok);
+        bottomBar.Controls.Add(updateBox, 0, 0); bottomBar.Controls.Add(bottom, 1, 0);
         AcceptButton = ok; CancelButton = cancel;
 
-        Controls.Add(fields); Controls.Add(left); Controls.Add(bottom);
+        Controls.Add(fields); Controls.Add(left); Controls.Add(bottomBar);
         ResumeLayout(false); PerformLayout();
 
         foreach (var c in Cameras) list.Items.Add(c.ToString());

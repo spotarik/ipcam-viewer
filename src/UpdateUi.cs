@@ -21,7 +21,7 @@ static class UpdateUi
         if (busy) return;
         if (!Updater.Enabled)
         {
-            if (manual) MessageBox.Show(owner, "Версія " + AppInfo.Version + ".\n\nАвтооновлення в цій збірці вимкнене (не вказано репозиторій GitHub).", "Камери");
+            if (manual) MessageBox.Show(owner, "Версія " + AppInfo.Version + ".\n\nАвтооновлення в цій збірці вимкнене (не вказано репозиторій GitHub).", AppInfo.Name);
             return;
         }
         busy = true;
@@ -35,8 +35,8 @@ static class UpdateUi
                 owner.BeginInvoke(new Action(() =>
                 {
                     busy = false;
-                    if (error != null) { if (manual) MessageBox.Show(owner, "Не вдалося перевірити оновлення:\n" + error, "Камери"); return; }
-                    if (u == null) { if (manual) MessageBox.Show(owner, "У вас найновіша версія (" + AppInfo.Version + ").", "Камери"); return; }
+                    if (error != null) { if (manual) MessageBox.Show(owner, "Не вдалося перевірити оновлення:\n" + error, AppInfo.Name); return; }
+                    if (u == null) { if (manual) MessageBox.Show(owner, "У вас найновіша версія (" + AppInfo.Version + ").", AppInfo.Name); return; }
                     if (!manual && askedThisSession) return;
                     askedThisSession = true;
                     Offer(owner, u, recording);
@@ -52,10 +52,10 @@ static class UpdateUi
         string text = "Доступна нова версія " + u.Version + " (у вас " + AppInfo.Version + ")." + (notes.Length > 0 ? "\n\n" + notes : "") +
             "\n\nОновити зараз? Програма закриється приблизно на хвилину і відкриється знову. Налаштування камер збережуться.";
         if (recording()) text += "\n\nУвага: іде запис із камер — він зупиниться (уже записане збережеться).";
-        if (MessageBox.Show(owner, text, "Камери: оновлення", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+        if (MessageBox.Show(owner, text, AppInfo.Name + ": оновлення", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
         if (string.IsNullOrEmpty(u.AssetUrl))
         {
-            MessageBox.Show(owner, "У випуску немає інсталятора. Відкрию сторінку випуску.", "Камери");
+            MessageBox.Show(owner, "У випуску немає інсталятора. Відкрию сторінку випуску.", AppInfo.Name);
             try { Process.Start(u.PageUrl.Length > 0 ? u.PageUrl : AppInfo.ReleasesPage); } catch { }
             return;
         }
@@ -70,7 +70,7 @@ static class UpdateUi
 
         public DownloadForm(Form owner, UpdateInfo u)
         {
-            Text = "Камери: оновлення до " + u.Version; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
+            Text = AppInfo.Name + ": оновлення до " + u.Version; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
             ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; Padding = new Padding(14);
             var t = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
             var cancel = new Button { Text = "Скасувати", AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 10, 0, 0) };
@@ -100,7 +100,7 @@ static class UpdateUi
             busy = false;
             if (cancelled) return;
             Close();
-            if (error != null) { MessageBox.Show(owner, "Не вдалося завантажити оновлення:\n" + error, "Камери"); return; }
+            if (error != null) { MessageBox.Show(owner, "Не вдалося завантажити оновлення:\n" + error, AppInfo.Name); return; }
             try
             {
                 // Інсталятор лише розпаковуємо (/T /C), а встановлення запускаємо самі — без запитань і з перезапуском програми.
@@ -115,7 +115,7 @@ static class UpdateUi
                 Process.Start(new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps1 + "\" -Update -WaitPid " + Process.GetCurrentProcess().Id)
                     { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir });
             }
-            catch (Exception ex) { MessageBox.Show(owner, "Не вдалося запустити оновлення:\n" + ex.Message, "Камери"); return; }
+            catch (Exception ex) { MessageBox.Show(owner, "Не вдалося запустити оновлення:\n" + ex.Message, AppInfo.Name); return; }
             // Записи дописуються, камери відключаються; інсталятор дочекається виходу програми.
             var main = Main ?? owner;
             if (owner != main) owner.Close(); // вікно налаштувань

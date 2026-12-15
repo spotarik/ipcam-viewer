@@ -857,7 +857,7 @@ class MainForm : Form, IMessageFilter
     public MainForm(Config cfg, IntPtr vlc)
     {
         this.cfg = cfg; this.vlc = vlc;
-        Text = "Камери"; BackColor = Color.Black; KeyPreview = true;
+        Text = AppInfo.Title; BackColor = Color.Black; KeyPreview = true;
         Size = new Size(1280, 760); StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
@@ -904,7 +904,7 @@ class MainForm : Form, IMessageFilter
         recTimer.Tick += (s, e) => RecordingTick();
         detTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         detTimer.Tick += (s, e) => UpdateMarks();
-        tray = new NotifyIcon { Icon = Icon ?? SystemIcons.Application, Text = "Камери" };
+        tray = new NotifyIcon { Icon = Icon ?? SystemIcons.Application, Text = AppInfo.Name };
         tray.BalloonTipClicked += (s, e) => OpenFromNotification();
         tray.Click += (s, e) => OpenFromNotification();
         EventWatcher.LogPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cfg.Path)), "events.log");
@@ -1097,9 +1097,9 @@ class MainForm : Form, IMessageFilter
         Recorder r;
         if (recorders.TryGetValue(RecKey(cam), out r)) { StopRecording(r, null); return; }
         long free = FreeSpace();
-        if (free >= 0 && free < StopFreeBytes) { MessageBox.Show(this, "На диску з папкою записів лишилося " + Gb(free) + ". Звільніть місце, щоб почати запис.", "Камери"); return; }
+        if (free >= 0 && free < StopFreeBytes) { MessageBox.Show(this, "На диску з папкою записів лишилося " + Gb(free) + ". Звільніть місце, щоб почати запис.", AppInfo.Name); return; }
         try { r = new Recorder(vlc, cam); }
-        catch (Exception ex) { MessageBox.Show(this, "Не вдалося почати запис:\n" + ex.Message, "Камери"); return; }
+        catch (Exception ex) { MessageBox.Show(this, "Не вдалося почати запис:\n" + ex.Message, AppInfo.Name); return; }
         recorders[RecKey(cam)] = r;
         recTimer.Start();
         lastDiskCheck = DateTime.MinValue;
@@ -1160,7 +1160,7 @@ class MainForm : Form, IMessageFilter
             if (free >= 0 && free < StopFreeBytes)
             {
                 foreach (var r in new List<Recorder>(recorders.Values)) StopRecording(r, "мало місця на диску");
-                MessageBox.Show(this, "Запис зупинено: на диску з папкою записів лишилося " + Gb(free) + ".\n" + Recorder.Folder, "Камери");
+                MessageBox.Show(this, "Запис зупинено: на диску з папкою записів лишилося " + Gb(free) + ".\n" + Recorder.Folder, AppInfo.Name);
             }
             else if (free >= 0 && free < WarnFreeBytes)
             {
@@ -1225,7 +1225,7 @@ class MainForm : Form, IMessageFilter
             if (file != null && File.Exists(file)) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + file + "\"");
             else System.Diagnostics.Process.Start("explorer.exe", "\"" + folder + "\"");
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Камери"); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, AppInfo.Name); }
     }
 
     void MoveTile(CameraView t, int by)
@@ -1371,7 +1371,7 @@ class MainForm : Form, IMessageFilter
     void Save()
     {
         try { cfg.Save(); }
-        catch (Exception ex) { MessageBox.Show(this, "Не вдалося зберегти cameras.ini:\n" + ex.Message, "Камери"); }
+        catch (Exception ex) { MessageBox.Show(this, "Не вдалося зберегти cameras.ini:\n" + ex.Message, AppInfo.Name); }
     }
 
     // Налаштування: після збереження сітка будується заново з новим списком камер.
@@ -1503,7 +1503,7 @@ class MainForm : Form, IMessageFilter
         BringOverlaysToFront();
         single.Start();
         PlaceButton();
-        Text = "Камери — " + cam.Name + " (подвійний клік або Esc — назад до сітки)";
+        Text = AppInfo.Title + " — " + cam.Name + " (подвійний клік або Esc — назад до сітки)";
     }
 
     void ShowGrid()
@@ -1520,7 +1520,7 @@ class MainForm : Form, IMessageFilter
         grid.Visible = true;
         foreach (var t in tiles) t.Start();
         PlaceButton();
-        Text = "Камери";
+        Text = AppInfo.Title;
     }
 }
 
@@ -1540,18 +1540,18 @@ static class Program
         if (cfg.NeedsSave)
         {
             // Пароль був відкритим текстом або файл старого формату: перезаписуємо із зашифрованим паролем.
-            try { cfg.Save(); } catch (Exception ex) { MessageBox.Show("Не вдалося оновити cameras.ini:\n" + ex.Message, "Камери"); }
+            try { cfg.Save(); } catch (Exception ex) { MessageBox.Show("Не вдалося оновити cameras.ini:\n" + ex.Message, AppInfo.Name); }
         }
 
         string vlcDir = FindVlc(dir);
         if (vlcDir == null)
         {
-            MessageBox.Show("Не знайдено VLC (64-біт). Встановіть VLC 3.x з videolan.org.", "Камери");
+            MessageBox.Show("Не знайдено VLC (64-біт). Встановіть VLC 3.x з videolan.org.", AppInfo.Name);
             return 1;
         }
         LibVlc.SetDllDirectory(vlcDir);
         var vlc = LibVlc.libvlc_new(6, new[] { "--vout=direct3d9", "--no-osd", "--no-video-title-show", "--no-snapshot-preview", "--snapshot-format=jpg", "--quiet" });
-        if (vlc == IntPtr.Zero) { MessageBox.Show("Не вдалося запустити libvlc.", "Камери"); return 1; }
+        if (vlc == IntPtr.Zero) { MessageBox.Show("Не вдалося запустити libvlc.", AppInfo.Name); return 1; }
 
         Application.Run(new MainForm(cfg, vlc));
         return 0;

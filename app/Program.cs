@@ -73,7 +73,7 @@ class App : Application
     {
         RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         Styles.Add(new FluentTheme());
-        Name = "Камери";
+        Name = AppInfo.Name;
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -82,7 +82,7 @@ class App : Application
         {
             if (Program.Vlc == IntPtr.Zero)
             {
-                var w = new MessageWindow("Камери", Program.VlcError ?? "Не вдалося запустити VLC.");
+                var w = new MessageWindow(AppInfo.Name, Program.VlcError ?? "Не вдалося запустити VLC.");
                 d.MainWindow = w;
             }
             else d.MainWindow = new MainWindow(Program.Cfg, Program.Vlc);

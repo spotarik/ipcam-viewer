@@ -224,7 +224,7 @@ class MessageWindow : Window
 
     public static Task<string> Show(Window owner, string text, params string[] buttons)
     {
-        var w = new MessageWindow("Камери", text, buttons);
+        var w = new MessageWindow(AppInfo.Name, text, buttons);
         if (owner == null) { w.Show(); return Task.FromResult<string>(null); }
         return w.ShowDialog<string>(owner);
     }

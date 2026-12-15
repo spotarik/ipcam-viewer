@@ -10,7 +10,10 @@ using System.Text;
 
 static class AppInfo
 {
-    public const string Version = "2.1.0";
+    public const string Version = "2.2.0";
+    // Назва програми у вікнах і ярликах; у заголовку головного вікна — з версією.
+    public const string Name = "Мої камери";
+    public static string Title { get { return Name + " (версія " + Version + ")"; } }
     // Репозиторій «власник/назва» на GitHub, де лежать випуски (Releases). Порожньо — оновлення вимкнені.
     public const string Repo = "spotarik/ipcam-viewer";
     public static string ReleasesPage { get { return "https://github.com/" + Repo + "/releases/latest"; } }
