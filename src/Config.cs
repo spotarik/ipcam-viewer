@@ -392,15 +392,21 @@ static class Detector
     {
         if (cam.Host.Trim().Length == 0) return "Вкажіть адресу камери.";
         cam.Host = cam.Host.Trim();
-        var open = OpenPorts(cam.Host, new[] { 554, 2020, 80, 8000, 8080, 8899, 1935, 443, 37777 }, 1200);
+        // ONVIF-порт, який указав користувач (наприклад, з інструкції до камери), перевіряємо першим.
+        var scan = new List<int> { 554, 2020, 80, 8000, 8080, 8899, 1935, 443, 37777 };
+        var onvifPorts = new List<int>(OnvifPorts);
+        if (cam.OnvifPort > 0) { onvifPorts.Remove(cam.OnvifPort); onvifPorts.Insert(0, cam.OnvifPort); if (!scan.Contains(cam.OnvifPort)) scan.Add(cam.OnvifPort); }
+        var onvifPaths = new List<string>(OnvifPaths);
+        if (!string.IsNullOrEmpty(cam.OnvifPath)) { var cp = cam.OnvifPath.TrimStart('/'); onvifPaths.Remove(cp); onvifPaths.Insert(0, cp); }
+        var open = OpenPorts(cam.Host, scan.ToArray(), 1200);
         if (open.Count == 0) return "Камера не відповідає (вимкнена чи інша адреса). Налаштування не змінено.";
         bool dahua = open.Contains(37777); // власний порт Dahua та Imou
 
         bool authFailed = false;
-        foreach (int port in OnvifPorts)
+        foreach (int port in onvifPorts)
         {
             if (!open.Contains(port)) continue;
-            foreach (var p in OnvifPaths)
+            foreach (var p in onvifPaths)
             {
                 string r = TryOnvif(cam, port, p, ref authFailed);
                 if (r != null) return r + SecondLens(cam);
@@ -436,28 +442,6 @@ static class Detector
         foreach (int hp in new[] { 80, 8080 })
             if (open.Contains(hp)) { cam.Protocol = "http"; cam.Port = hp; return "Відкритий HTTP-порт " + hp + ". Впишіть шлях потоку (MJPEG, HLS чи FLV)."; }
         return "Камера відповідає, але відомого відеопотоку не знайдено.";
-    }
-
-    // «Опитати ONVIF»: лише вказаний ONVIF-порт (як «Загрузить конфигурации» в інших програмах).
-    // З камери беруться адреси RTSP основного й додаткового потоків (GetStreamUri) і адреса служби повороту. Не з UI-потоку.
-    public static string FromOnvif(Camera cam)
-    {
-        if (cam.Host.Trim().Length == 0) return "Вкажіть адресу камери.";
-        cam.Host = cam.Host.Trim();
-        int port = cam.OnvifPort;
-        if (port <= 0) return "Вкажіть ONVIF-порт камери (часто 80, 8000, 8080 або 2020 у Tapo).";
-        if (OpenPorts(cam.Host, new[] { port }, 2000).Count == 0) return "ONVIF-порт " + port + " закритий або камера не відповідає.";
-        var paths = new List<string>();
-        if (!string.IsNullOrEmpty(cam.OnvifPath)) paths.Add(cam.OnvifPath.TrimStart('/'));
-        foreach (var p in OnvifPaths) if (!paths.Contains(p)) paths.Add(p);
-        bool authFailed = false;
-        foreach (var p in paths)
-        {
-            string r = TryOnvif(cam, port, p, ref authFailed);
-            if (r != null) return r;
-            if (authFailed) return "Камера відповіла через ONVIF, але логін або пароль не підходить.";
-        }
-        return "На порту " + port + " не знайдено ONVIF (або камера не віддала адрес потоків).";
     }
 
     // Камери з двома об'єктивами (як Dahua P5D, Imou Cruiser Dual) віддають другий як channel=2.

@@ -409,7 +409,12 @@ class PlaybackForm : Form, IMessageFilter
         muteButton.Font = new Font("Segoe UI Emoji", 9.5f);
         saveButton = Btn("Зберегти на ПК…", "Зберегти вибрану подію або проміжок часу у файл MP4 на комп'ютері");
         saveButton.Width = 150; saveButton.Margin = new Padding(14, 0, 0, 0);
-        controls.Controls.AddRange(new Control[] { playButton, muteButton, speedBox, fsButton, timeLabel, saveButton, hint });
+        var backButton = Btn("⏪", "Назад на 10 с (стрілка ←; Shift+← — на хвилину)");
+        var fwdButton = Btn("⏩", "Вперед на 10 с (стрілка →; Shift+→ — на хвилину)");
+        backButton.Font = fwdButton.Font = new Font("Segoe UI Symbol", 10f);
+        backButton.Click += (s, e) => Jump(-10);
+        fwdButton.Click += (s, e) => Jump(10);
+        controls.Controls.AddRange(new Control[] { backButton, playButton, fwdButton, muteButton, speedBox, fsButton, timeLabel, saveButton, hint });
         bottom.Controls.Add(timeline); bottom.Controls.Add(controls);
         center.Controls.Add(stage); center.Controls.Add(bottom);
 
@@ -465,8 +470,16 @@ class PlaybackForm : Form, IMessageFilter
                 if (i >= 0 && i < Speeds.Length) speedBox.SelectedIndex = i;
                 e.Handled = true;
             }
+            else if ((e.KeyCode == Keys.Left || e.KeyCode == Keys.Right) && !(ActiveControl is ComboBox) && !(ActiveControl is DateTimePicker))
+            {
+                int sec = e.Shift ? 60 : 10;
+                Jump(e.KeyCode == Keys.Left ? -sec : sec);
+                e.Handled = true;
+            }
             else if (e.KeyCode == Keys.Escape) { if (fullscreen) ToggleFullscreen(); else Close(); }
         };
+        jumpTimer = new System.Windows.Forms.Timer { Interval = 450 };
+        jumpTimer.Tick += (s, e) => { jumpTimer.Stop(); var t = jumpTarget; jumpTarget = DateTime.MinValue; if (t > DateTime.MinValue) PlayFrom(t); };
         tick = new System.Windows.Forms.Timer { Interval = 500 };
         tick.Tick += (s, e) => UpdatePosition();
         FormClosing += (s, e) =>
@@ -608,6 +621,24 @@ class PlaybackForm : Form, IMessageFilter
     }
 
     // ---- Відтворення ----
+
+    // Перемотка: кілька натискань поспіль складаються, а потік перезапускається один раз, коли натискання скінчились.
+    System.Windows.Forms.Timer jumpTimer;
+    DateTime jumpTarget = DateTime.MinValue;
+    void Jump(int seconds)
+    {
+        if (client == null || cam == null || timeline.Playhead == DateTime.MinValue) return;
+        var from = jumpTarget > DateTime.MinValue ? jumpTarget : timeline.Playhead;
+        var day = from.Date;
+        var t = from.AddSeconds(seconds);
+        if (t < day) t = day;
+        if (t > day.AddSeconds(86399)) t = day.AddSeconds(86399);
+        if (t > DateTime.Now.AddSeconds(-5)) t = DateTime.Now.AddSeconds(-5);
+        jumpTarget = t;
+        timeline.Playhead = t; timeline.Invalidate();
+        timeLabel.Text = t.ToString("HH:mm:ss");
+        jumpTimer.Stop(); jumpTimer.Start();
+    }
 
     void PlayFrom(DateTime t)
     {
@@ -824,7 +855,7 @@ class PlaybackForm : Form, IMessageFilter
         if (p == IntPtr.Zero) return;
         EnforceAudio(p);
         long ms = LibVlc.libvlc_media_player_get_time(p);
-        if (ms > 0)
+        if (ms > 0 && jumpTarget == DateTime.MinValue)
         {
             var now = playStart.AddMilliseconds(ms * posFactor);
             timeLabel.Text = now.ToString("HH:mm:ss");

@@ -12,7 +12,7 @@
     <AssemblyName>CctvViewer</AssemblyName>
     <RootNamespace>CctvViewer</RootNamespace>
     <Product>Камери</Product>
-    <Version>2.3.1</Version>
+    <Version>2.4.0</Version>
     <ApplicationIcon>..\src\app.ico</ApplicationIcon>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>

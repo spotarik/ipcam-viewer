@@ -22,7 +22,6 @@ class SettingsWindow : Window
     readonly TextBlock mainLabel = new TextBlock(), subLabel = new TextBlock(), portLabel = new TextBlock { Text = "Порт" };
     readonly TextBlock urlPreview = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gray, FontSize = 12 };
     readonly TextBlock status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(110, 170, 255)) };
-    readonly Button onvifQuery = new Button { Content = "Опитати ONVIF" };
     readonly Button detect = new Button { Content = "Визначити автоматично" }, add = Btn("Додати"), range = Btn("Діапазон…"), remove = Btn("Видалити"), up = Btn("Вище"), down = Btn("Нижче");
     readonly Dictionary<Camera, string> notes = new Dictionary<Camera, string>();
     readonly HashSet<Camera> detecting = new HashSet<Camera>();
@@ -49,7 +48,15 @@ class SettingsWindow : Window
     public SettingsWindow(IEnumerable<Camera> cams)
     {
         foreach (var c in cams) Cameras.Add(c.Clone());
-        Title = "Налаштування камер"; Width = 900; Height = 600; MinWidth = 760; MinHeight = 500;
+        Title = "Налаштування камер"; Width = 1000; Height = 700; MinWidth = 760; MinHeight = 500;
+        // На малому екрані — не більше робочої області, щоб низ вікна (адреси потоків, кнопки) не ховався.
+        Opened += (s, e) =>
+        {
+            var sc = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+            if (sc == null) return;
+            double k = sc.Scaling, w = Math.Min(Width, sc.WorkingArea.Width / k - 20), h = Math.Min(Height, sc.WorkingArea.Height / k - 40);
+            if (w < Width || h < Height) { Width = w; Height = h; Position = new PixelPoint(sc.WorkingArea.X + (int)((sc.WorkingArea.Width - w * k) / 2), sc.WorkingArea.Y + (int)((sc.WorkingArea.Height - h * k) / 2)); }
+        };
         WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
 
         // Ліворуч: список камер і кнопки.
@@ -77,12 +84,7 @@ class SettingsWindow : Window
         Row(f, portLabel, port, null);
         Row(f, mainLabel, main, null);
         Row(f, subLabel, sub, null);
-        ToolTip.SetTip(onvifQuery, "Взяти з камери через ONVIF адреси потоків RTSP (основного й для сітки) і поворот");
-        // Кнопка — поруч із полем порту, щоб не розширювати колонку підказок.
-        var onvifRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        onvifRow.Children.Add(onvifPort); onvifRow.Children.Add(onvifQuery);
-        onvifQuery.VerticalAlignment = VerticalAlignment.Center;
-        Row(f, "ONVIF-порт (поворот)", onvifRow, new TextBlock { Text = "0 — без повороту", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center });
+        Row(f, "ONVIF-порт (поворот)", onvifPort, new TextBlock { Text = "0 — без повороту", Foreground = Brushes.Gray, VerticalAlignment = VerticalAlignment.Center });
         Row(f, "", enabled, null);
         detect.Margin = new Thickness(0, 8, 0, 0);
         Row(f, "", detect, null);
@@ -126,7 +128,6 @@ class SettingsWindow : Window
         up.Click += (s, e) => MoveCamera(-1);
         down.Click += (s, e) => MoveCamera(1);
         detect.Click += (s, e) => { if (Cur != null) Detect(new List<Camera> { Cur }); };
-        onvifQuery.Click += (s, e) => { if (Cur != null) Detect(new List<Camera> { Cur }, true); };
         ok.Click += (s, e) => Accept();
         cancel.Click += (s, e) => Close(false);
         Closed += (s, e) => closed = true;
@@ -185,7 +186,7 @@ class SettingsWindow : Window
             onvifPort.Value = Math.Max(0, Math.Min(65535, c.OnvifPort));
             enabled.IsChecked = c.Enabled;
             string note; status.Text = notes.TryGetValue(c, out note) ? note : "";
-            detect.IsEnabled = onvifQuery.IsEnabled = !detecting.Contains(c);
+            detect.IsEnabled = !detecting.Contains(c);
         }
         UpdateLabels();
         UpdateButtons();
@@ -315,22 +316,19 @@ class SettingsWindow : Window
     }
 
     // Автовизначення у фоні: по черзі для кожної камери.
-    void Detect(List<Camera> cams) { Detect(cams, false); }
-
-    // onvifOnly: лише опитати вказаний ONVIF-порт (кнопка «Опитати ONVIF»).
-    void Detect(List<Camera> cams, bool onvifOnly)
+    void Detect(List<Camera> cams)
     {
         foreach (var c in cams) { detecting.Add(c); notes[c] = "Очікує перевірки…"; }
-        if (Cur != null && cams.Contains(Cur)) { detect.IsEnabled = onvifQuery.IsEnabled = false; status.Text = notes[Cur]; }
+        if (Cur != null && cams.Contains(Cur)) { detect.IsEnabled = false; status.Text = notes[Cur]; }
         var t = new Thread(() =>
         {
             foreach (var c in cams)
             {
                 if (closed) return;
                 Camera probe = null;
-                Dispatcher.UIThread.Invoke(() => { notes[c] = (onvifOnly ? "Опитую ONVIF " : "Перевіряю ") + c.Host + "…"; probe = c.Clone(); if (c == Cur) status.Text = notes[c]; });
+                Dispatcher.UIThread.Invoke(() => { notes[c] = "Перевіряю " + c.Host + "…"; probe = c.Clone(); if (c == Cur) status.Text = notes[c]; });
                 string result;
-                try { result = onvifOnly ? Detector.FromOnvif(probe) : Detector.Run(probe); }
+                try { result = Detector.Run(probe); }
                 catch (Exception ex) { result = "Помилка: " + ex.Message; }
                 Dispatcher.UIThread.Post(() =>
                 {

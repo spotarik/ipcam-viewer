@@ -151,8 +151,7 @@ class EventWatcher
             // Далі передаємо лише зміну стану (і нагадування раз на 20 с, щоб позначка не згасла).
             int k = (int)kind;
             if (state[k] == on && (DateTime.Now - reported[k]).TotalSeconds < 20) { repeats++; continue; }
-            state[k] = on; reported[k] = DateTime.Now;
-            Log(sb.ToString());
+            state[k] = on; reported[k] = DateTime.Now; // самі події в журнал не пишемо: вони видні в програмі
             if (Detected != null) Detected(this, kind, on);
         }
     }
@@ -213,15 +212,19 @@ class EventWatcher
     }
 
     static readonly object logLock = new object();
+    string lastLog; DateTime lastLogAt;
+    // Журнал лише для діагностики зв'язку: той самий запис повторюється не частіше ніж раз на годину.
     void Log(string text)
     {
         if (LogPath == null) return;
+        if (text == lastLog && (DateTime.Now - lastLogAt).TotalHours < 1) return;
+        lastLog = text; lastLogAt = DateTime.Now;
         try
         {
             lock (logLock)
             {
                 var fi = new FileInfo(LogPath);
-                if (fi.Exists && fi.Length > 1 << 20) { File.Delete(LogPath + ".old"); File.Move(LogPath, LogPath + ".old"); }
+                if (fi.Exists && fi.Length > 256 << 10) { File.Delete(LogPath + ".old"); File.Move(LogPath, LogPath + ".old"); }
                 File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + Cam.Name + " (" + Cam.Host + ")  " + text + "\r\n", Encoding.UTF8);
             }
         }

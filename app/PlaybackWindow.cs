@@ -256,7 +256,13 @@ class PlaybackWindow : Window
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 4) };
         ToolTip.SetTip(playButton, "Пауза / продовжити (пробіл)");
         ToolTip.SetTip(saveButton, "Зберегти вибрану подію або проміжок часу у файл MP4 на комп'ютері");
-        controls.Children.Add(playButton); controls.Children.Add(muteButton); controls.Children.Add(speedBox); controls.Children.Add(fsButton); controls.Children.Add(timeLabel); controls.Children.Add(saveButton);
+        var backButton = new Button { Content = "⏪", Width = 40, Margin = new Thickness(0, 0, 6, 0) };
+        var fwdButton = new Button { Content = "⏩", Width = 40, Margin = new Thickness(6, 0, 0, 0) };
+        ToolTip.SetTip(backButton, "Назад на 10 с (стрілка ←; Shift+← — на хвилину)");
+        ToolTip.SetTip(fwdButton, "Вперед на 10 с (стрілка →; Shift+→ — на хвилину)");
+        backButton.Click += (s, e) => Jump(-10);
+        fwdButton.Click += (s, e) => Jump(10);
+        controls.Children.Add(backButton); controls.Children.Add(playButton); controls.Children.Add(fwdButton); controls.Children.Add(muteButton); controls.Children.Add(speedBox); controls.Children.Add(fsButton); controls.Children.Add(timeLabel); controls.Children.Add(saveButton);
         controls.Children.Add(new TextBlock { Text = "Шкала: клік — відтворити звідси, колесо — масштаб. Відео: колесо — наближення, подвійний клік — повний екран", TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Color.FromRgb(120, 120, 120)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
         var bottom = new StackPanel { Margin = new Thickness(0, 0, 0, 0) };
         bottom.Children.Add(controls); bottom.Children.Add(timeline);
@@ -298,6 +304,12 @@ class PlaybackWindow : Window
             {
                 int i = speedBox.SelectedIndex + (e.Key == Key.OemCloseBrackets ? 1 : -1);
                 if (i >= 0 && i < Speeds.Length) speedBox.SelectedIndex = i;
+                e.Handled = true;
+            }
+            else if ((e.Key == Key.Left || e.Key == Key.Right) && !(e.Source is TextBox) && !(e.Source is ComboBox) && !(e.Source is DatePicker))
+            {
+                int sec = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? 60 : 10;
+                Jump(e.Key == Key.Left ? -sec : sec);
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape) { if (WindowState == WindowState.FullScreen) ToggleFullscreen(); else Close(); }
@@ -453,6 +465,29 @@ class PlaybackWindow : Window
     }
 
     // ---- Відтворення ----
+    // Перемотка: кілька натискань поспіль складаються, а потік перезапускається один раз, коли натискання скінчились.
+    DispatcherTimer jumpTimer;
+    DateTime jumpTarget = DateTime.MinValue;
+    void Jump(int seconds)
+    {
+        if (client == null || cam == null || timeline.Playhead == DateTime.MinValue) return;
+        if (jumpTimer == null)
+        {
+            jumpTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+            jumpTimer.Tick += (s, e) => { jumpTimer.Stop(); var target = jumpTarget; jumpTarget = DateTime.MinValue; if (target > DateTime.MinValue) PlayFrom(target); };
+        }
+        var from = jumpTarget > DateTime.MinValue ? jumpTarget : timeline.Playhead;
+        var day = from.Date;
+        var t = from.AddSeconds(seconds);
+        if (t < day) t = day;
+        if (t > day.AddSeconds(86399)) t = day.AddSeconds(86399);
+        if (t > DateTime.Now.AddSeconds(-5)) t = DateTime.Now.AddSeconds(-5);
+        jumpTarget = t;
+        timeline.Playhead = t; timeline.InvalidateVisual();
+        timeLabel.Text = t.ToString("HH:mm:ss");
+        jumpTimer.Stop(); jumpTimer.Start();
+    }
+
     void PlayFrom(DateTime t)
     {
         if (client == null || cam == null) return;
@@ -629,7 +664,7 @@ class PlaybackWindow : Window
         if (video.HasFrame) hintText.IsVisible = false;
         EnforceAudio(p);
         long ms = LibVlc.libvlc_media_player_get_time(p);
-        if (ms > 0)
+        if (ms > 0 && jumpTarget == DateTime.MinValue)
         {
             var now = playStart.AddMilliseconds(ms * posFactor);
             timeLabel.Text = now.ToString("HH:mm:ss");
