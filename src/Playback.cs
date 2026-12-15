@@ -330,6 +330,9 @@ class PlaybackForm : Form, IMessageFilter
     readonly object playLock = new object();
     int playToken;
     int lastState = -1;
+    // Зупинка попереднього плеєра йде у фоні. Новий плеєр чекає її кінця: поки старий тримає вікно відео,
+    // новий не може в нього малювати й відкриває власне вікно VLC (його не закрити).
+    volatile ManualResetEvent lastStop;
 
     public PlaybackForm(Config cfg, IntPtr vlc, Camera start)
     {
@@ -633,6 +636,8 @@ class PlaybackForm : Form, IMessageFilter
                 st.Open();
             }
             catch (Exception ex) { error = Friendly(ex); cl.Log("відео: " + ex.Message); if (st != null) st.Close(); st = null; }
+            var prev = lastStop;
+            if (st != null && prev != null && !prev.WaitOne(8000)) cl.Log("плеєр: попередній не зупинився за 8 с");
             lock (playLock)
             {
                 if (token != playToken) { if (st != null) st.Close(); return; }
@@ -670,10 +675,16 @@ class PlaybackForm : Form, IMessageFilter
         if (r != null) r.Dispose();
         if (p != IntPtr.Zero || m != IntPtr.Zero)
         {
+            var done = new ManualResetEvent(false);
+            lastStop = done;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                if (p != IntPtr.Zero) { LibVlc.libvlc_media_player_stop(p); LibVlc.libvlc_media_player_release(p); }
-                if (m != IntPtr.Zero) LibVlc.libvlc_media_release(m);
+                try
+                {
+                    if (p != IntPtr.Zero) { LibVlc.libvlc_media_player_stop(p); LibVlc.libvlc_media_player_release(p); }
+                    if (m != IntPtr.Zero) LibVlc.libvlc_media_release(m);
+                }
+                finally { done.Set(); }
             });
         }
         if (invalidate && IsHandleCreated) video.Invalidate();

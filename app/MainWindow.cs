@@ -403,6 +403,7 @@ class MainWindow : Window
         try { r = new Recorder(vlc, cam); }
         catch (Exception ex) { _ = MessageWindow.Show(this, "Не вдалося почати запис:\n" + ex.Message); return; }
         recorders[RecKey(cam)] = r;
+        Sounds.Play(SoundKind.RecordStart);
         recTimer.Start();
         lastDiskCheck = DateTime.MinValue;
         RecordingTick();
@@ -411,6 +412,7 @@ class MainWindow : Window
     void StopRecording(Recorder r, string error)
     {
         recorders.Remove(RecKey(r.Cam));
+        Sounds.Play(SoundKind.RecordStop);
         ShowToast("Зберігаю запис…", null, 30);
         r.Stop(file => Dispatcher.UIThread.Post(() =>
         {
@@ -499,6 +501,7 @@ class MainWindow : Window
             catch (Exception ex) { error = ex.Message; }
             Dispatcher.UIThread.Post(() =>
             {
+                if (path != null) Sounds.Play(SoundKind.Snapshot);
                 if (path != null) ShowToast("Знімок збережено: " + Path.GetFileName(path) + "  ·  відкрити папку", path, 8);
                 else ShowToast(cam.Name + ": знімок не вдався — " + error, null, 8);
             });
