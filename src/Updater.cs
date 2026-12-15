@@ -10,7 +10,7 @@ using System.Text;
 
 static class AppInfo
 {
-    public const string Version = "2.4.0";
+    public const string Version = "2.5.0";
     // Назва програми у вікнах і ярликах; у заголовку головного вікна — з версією.
     public const string Name = "Мої камери";
     public static string Title { get { return Name + " (версія " + Version + ")"; } }

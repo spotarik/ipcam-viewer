@@ -10,6 +10,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 
 // Кольори й значки подій з карти.
@@ -72,6 +74,8 @@ class Timeline : Control
     public Timeline() { Cursor = new Cursor(StandardCursorType.Hand); ClipToBounds = true; }
 
     public void CenterOn(DateTime t) { viewStart = (t - Day).TotalSeconds - viewSpan / 2; Clamp(); InvalidateVisual(); }
+    // Якщо t поза видимою частиною шкали — показати його.
+    public void Follow(DateTime t) { double s = (t - Day).TotalSeconds; if (s < viewStart || s > viewStart + viewSpan) CenterOn(t); }
 
     void Clamp()
     {
@@ -222,7 +226,9 @@ class PlaybackWindow : Window
         DockPanel.SetDock(countLabel, Dock.Top); right.Children.Add(countLabel); right.Children.Add(list);
 
         var videoBox = new Panel { Background = Brushes.Black };
-        videoBox.Children.Add(video); videoBox.Children.Add(hintText);
+        // Кадр перемотки: лишається на екрані, поки камера віддає наступний.
+        trickImage = new Image { Stretch = Stretch.Uniform, IsVisible = false, IsHitTestVisible = false };
+        videoBox.Children.Add(video); videoBox.Children.Add(trickImage); videoBox.Children.Add(hintText);
         videoBox.PointerWheelChanged += (s, e) =>
         {
             if (video.ZoomAt(e.GetPosition(video), e.Delta.Y)) e.Handled = true;
@@ -258,10 +264,10 @@ class PlaybackWindow : Window
         ToolTip.SetTip(saveButton, "Зберегти вибрану подію або проміжок часу у файл MP4 на комп'ютері");
         var backButton = new Button { Content = "⏪", Width = 40, Margin = new Thickness(0, 0, 6, 0) };
         var fwdButton = new Button { Content = "⏩", Width = 40, Margin = new Thickness(6, 0, 0, 0) };
-        ToolTip.SetTip(backButton, "Назад на 10 с (стрілка ←; Shift+← — на хвилину)");
-        ToolTip.SetTip(fwdButton, "Вперед на 10 с (стрілка →; Shift+→ — на хвилину)");
-        backButton.Click += (s, e) => Jump(-10);
-        fwdButton.Click += (s, e) => Jump(10);
+        ToolTip.SetTip(backButton, "Перемотка назад: ще раз — швидше (4×, 8×, 16×, 32×), ▶ або пробіл — звичайне відтворення (Ctrl+←).\nСтрілка ← — назад на 10 с, Shift+← — на хвилину");
+        ToolTip.SetTip(fwdButton, "Перемотка вперед: ще раз — швидше (4×, 8×, 16×, 32×), ▶ або пробіл — звичайне відтворення (Ctrl+→).\nСтрілка → — вперед на 10 с, Shift+→ — на хвилину");
+        backButton.Click += (s, e) => Trick(-1);
+        fwdButton.Click += (s, e) => Trick(1);
         controls.Children.Add(backButton); controls.Children.Add(playButton); controls.Children.Add(fwdButton); controls.Children.Add(muteButton); controls.Children.Add(speedBox); controls.Children.Add(fsButton); controls.Children.Add(timeLabel); controls.Children.Add(saveButton);
         controls.Children.Add(new TextBlock { Text = "Шкала: клік — відтворити звідси, колесо — масштаб. Відео: колесо — наближення, подвійний клік — повний екран", TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Color.FromRgb(120, 120, 120)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
         var bottom = new StackPanel { Margin = new Thickness(0, 0, 0, 0) };
@@ -308,8 +314,8 @@ class PlaybackWindow : Window
             }
             else if ((e.Key == Key.Left || e.Key == Key.Right) && !(e.Source is TextBox) && !(e.Source is ComboBox) && !(e.Source is DatePicker))
             {
-                int sec = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? 60 : 10;
-                Jump(e.Key == Key.Left ? -sec : sec);
+                if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0) Trick(e.Key == Key.Left ? -1 : 1);
+                else { int sec = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? 60 : 10; Jump(e.Key == Key.Left ? -sec : sec); }
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape) { if (WindowState == WindowState.FullScreen) ToggleFullscreen(); else Close(); }
@@ -471,6 +477,7 @@ class PlaybackWindow : Window
     void Jump(int seconds)
     {
         if (client == null || cam == null || timeline.Playhead == DateTime.MinValue) return;
+        if (trick != 0) { var at = trickPos; StopTrick(false); timeline.Playhead = at; }
         if (jumpTimer == null)
         {
             jumpTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
@@ -488,7 +495,121 @@ class PlaybackWindow : Window
         jumpTimer.Stop(); jumpTimer.Start();
     }
 
+    // ---- Перемотка як у відеоплеєрі ----
+    // Кроки (див. TrickFrame): кадр з потрібного місця, показ, далі наступне місце. Крок = швидкість × час, що минув,
+    // тож 8× назад — це 8 секунд запису за секунду, як у звичайному плеєрі, лише кадри змінюються рідше.
+    static readonly int[] TrickRates = { 4, 8, 16, 32 };
+    int trick; // 0 — звичайне відтворення; <0 — назад, >0 — вперед; модуль — швидкість
+    int trickGen;
+    DateTime trickPos, trickWall;
+    bool stepBusy, trickFirst;
+    Image trickImage;
+    DispatcherTimer trickTimer;
+
+    void Trick(int dir)
+    {
+        if (client == null || cam == null) return;
+        if (download != null && !download.Done) return;
+        if (trick == 0 && timeline.Playhead == DateTime.MinValue) return;
+        if (trick != 0 && Math.Sign(trick) != dir) { StopTrick(true); return; } // протилежна кнопка — звичайне відтворення
+        int abs = Math.Abs(trick);
+        int next = abs == 0 ? TrickRates[0] : TrickRates[Math.Min(TrickRates.Length - 1, Array.IndexOf(TrickRates, abs) + 1)];
+        if (trick == 0)
+        {
+            trickPos = jumpTarget > DateTime.MinValue ? jumpTarget : timeline.Playhead;
+            jumpTarget = DateTime.MinValue; if (jumpTimer != null) jumpTimer.Stop();
+            lock (playLock) playToken++;
+            StopPlayback(false); // камера віддає записи одним потоком
+            video.Zoom = 0; video.Cx = video.Cy = 0.5;
+            trickImage.IsVisible = true;
+            trickGen++; trickFirst = true; trickWall = DateTime.Now;
+            if (trickTimer == null) { trickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) }; trickTimer.Tick += (s, e) => TrickTick(); }
+            trickTimer.Start();
+        }
+        trick = dir * next;
+        playButton.Content = "▶";
+        TrickLabel();
+    }
+
+    void TrickLabel() { timeLabel.Text = (trick < 0 ? "⏪ " : "⏩ ") + Math.Abs(trick) + "×  " + trickPos.ToString("HH:mm:ss"); }
+
+    void StopTrick(bool play)
+    {
+        if (trick == 0) return;
+        trick = 0; trickGen++; trickTimer.Stop();
+        timeLabel.Text = trickPos.ToString("HH:mm:ss");
+        if (play) Start(trickPos); else HideTrick();
+    }
+
+    void HideTrick() { trickImage.IsVisible = false; trickImage.Source = null; }
+
+    void TrickTick()
+    {
+        if (trick == 0 || stepBusy) return;
+        var now = DateTime.Now;
+        DateTime? t = trickPos;
+        if (!trickFirst)
+        {
+            double el = Math.Max(0.5, (now - trickWall).TotalSeconds);
+            t = InRecording(trickPos.AddSeconds(trick * el), Math.Sign(trick));
+        }
+        trickWall = now; trickFirst = false;
+        if (t == null) { StopTrick(true); return; } // дійшли до початку чи кінця записів — звичайне відтворення
+        trickPos = t.Value;
+        timeline.Playhead = trickPos; timeline.Follow(trickPos); timeline.InvalidateVisual();
+        TrickLabel();
+        stepBusy = true;
+        int gen = trickGen; var cl = client; var at = trickPos;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            TrickImage frame = TrickFrame.Grab(cl, at, () => gen != trickGen);
+            Dispatcher.UIThread.Post(() =>
+            {
+                stepBusy = false;
+                if (gen != trickGen || frame == null) return;
+                var wb = new WriteableBitmap(new PixelSize(frame.Width, frame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+                using (var fb = wb.Lock())
+                    for (int y = 0; y < frame.Height; y++)
+                        Marshal.Copy(frame.Bgra, y * frame.Width * 4, fb.Address + y * fb.RowBytes, frame.Width * 4);
+                trickImage.Source = wb;
+                hintText.IsVisible = false;
+            });
+        });
+    }
+
+    // Місце в записі для кроку перемотки: проміжки без запису перестрибуємо; null — записів далі немає.
+    DateTime? InRecording(DateTime t, int dir)
+    {
+        var day = timeline.Day;
+        var last = DateTime.Now.AddSeconds(-5);
+        var segs = timeline.Segments;
+        if (segs == null || segs.Count == 0)
+        {
+            if (t < day) return trickPos > day ? day : (DateTime?)null;
+            if (t > last) return null;
+            return t;
+        }
+        foreach (var s in segs) if (t >= s[0] && t <= s[1]) return t <= last ? t : (DateTime?)null;
+        if (dir < 0)
+        {
+            DateTime[] best = null;
+            foreach (var s in segs) if (s[1] < t && (best == null || s[1] > best[1])) best = s;
+            if (best != null) { var r = best[1].AddSeconds(-3); return r < best[0] ? best[0] : r; }
+            DateTime first = segs.Min(s => s[0]);
+            return trickPos > first ? first : (DateTime?)null;
+        }
+        DateTime[] nxt = null;
+        foreach (var s in segs) if (s[0] > t && (nxt == null || s[0] < nxt[0])) nxt = s;
+        return nxt != null && nxt[0] <= last ? nxt[0] : (DateTime?)null;
+    }
+
     void PlayFrom(DateTime t)
+    {
+        if (trick != 0) { trick = 0; trickGen++; trickTimer.Stop(); }
+        Start(t);
+    }
+
+    void Start(DateTime t)
     {
         if (client == null || cam == null) return;
         if (download != null && !download.Done) { SetStatus("іде збереження на ПК — камера віддає записи лише одним потоком; дочекайтеся або скасуйте"); return; }
@@ -507,6 +628,7 @@ class PlaybackWindow : Window
             TapoStream st = null; string error = null;
             try
             {
+                TrickFrame.Idle.WaitOne(8000); // крок перемотки ще може тримати потік камери
                 string uid = cl.UserId, pw = cl.StreamPassword; // після входу: пароль, який ця камера прийняла
                 long from = cl.LocalToCam(t), to = cl.LocalToCam(t.Date.AddDays(1)) - 1;
                 st = new TapoStream(cl.Host, pw, uid, from, to);
@@ -519,7 +641,7 @@ class PlaybackWindow : Window
                 if (token != playToken) { if (st != null) st.Close(); return; }
                 if (st != null) { StartPlayer(st); if (sp < 1) LibVlc.libvlc_media_player_set_rate(player, (float)sp); }
             }
-            Dispatcher.UIThread.Post(() => { if (token == playToken) { SetStatus(error ?? ""); hintText.IsVisible = player == IntPtr.Zero; } });
+            Dispatcher.UIThread.Post(() => { if (token == playToken) { SetStatus(error ?? ""); if (error != null) HideTrick(); hintText.IsVisible = player == IntPtr.Zero && !trickImage.IsVisible; } });
         });
     }
 
@@ -539,7 +661,13 @@ class PlaybackWindow : Window
         LibVlc.libvlc_media_player_play(player);
     }
 
-    void StopPlayback() { lock (playLock) playToken++; StopPlayback(true); }
+    void StopPlayback()
+    {
+        lock (playLock) playToken++;
+        if (trick != 0) { trick = 0; trickGen++; trickTimer.Stop(); }
+        HideTrick();
+        StopPlayback(true);
+    }
 
     void StopPlayback(bool clear)
     {
@@ -597,6 +725,7 @@ class PlaybackWindow : Window
 
     void TogglePause()
     {
+        if (trick != 0) { StopTrick(true); return; }
         if (player == IntPtr.Zero) return;
         paused = !paused;
         LibVlc.libvlc_media_player_set_pause(player, paused ? 1 : 0);
@@ -664,7 +793,9 @@ class PlaybackWindow : Window
         if (video.HasFrame) hintText.IsVisible = false;
         EnforceAudio(p);
         long ms = LibVlc.libvlc_media_player_get_time(p);
-        if (ms > 0 && jumpTarget == DateTime.MinValue)
+        // Звичайне відтворення після перемотки показало кадр — прибираємо застиглий кадр перемотки.
+        if (trick == 0 && trickImage.IsVisible && video.HasFrame) HideTrick();
+        if (ms > 0 && jumpTarget == DateTime.MinValue && trick == 0)
         {
             var now = playStart.AddMilliseconds(ms * posFactor);
             timeLabel.Text = now.ToString("HH:mm:ss");
