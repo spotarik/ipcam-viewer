@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Кросплатформна версія (Windows і macOS): інтерфейс Avalonia, відео — libvlc 3.x.
+       Протокол Tapo, ONVIF, налаштування й запис — спільні файли з ../src. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);XPLAT</DefineConstants>
+    <AssemblyName>CctvViewer</AssemblyName>
+    <RootNamespace>CctvViewer</RootNamespace>
+    <Product>Камери</Product>
+    <Version>2.0.0</Version>
+    <ApplicationIcon>..\src\app.ico</ApplicationIcon>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
+    <!-- Попередження про застарілі виклики Keychain: нові API потребують CoreFoundation-словників, старі працюють у macOS 26. -->
+    <NoWarn>$(NoWarn);CA1416;SYSLIB0021;SYSLIB0014</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\src\Tapo.cs" Link="Shared\Tapo.cs" />
+    <Compile Include="..\src\Events.cs" Link="Shared\Events.cs" />
+    <Compile Include="..\src\Config.cs" Link="Shared\Config.cs" />
+    <Compile Include="..\src\Recorder.cs" Link="Shared\Recorder.cs" />
+    <Compile Include="..\src\Snapshot.cs" Link="Shared\Snapshot.cs" />
+    <Compile Include="..\src\LibVlc.cs" Link="Shared\LibVlc.cs" />
+    <Compile Include="..\src\Ptz.cs" Link="Shared\Ptz.cs" />
+    <Compile Include="..\src\MiniJson.cs" Link="Shared\MiniJson.cs" />
+    <Compile Include="..\src\Secrets.cs" Link="Shared\Secrets.cs" />
+    <Compile Include="..\src\SdEvents.cs" Link="Shared\SdEvents.cs" />
+    <Compile Include="..\src\SdDownload.cs" Link="Shared\SdDownload.cs" />
+    <Compile Include="..\src\LocalRelay.cs" Link="Shared\LocalRelay.cs" />
+    <Compile Include="..\src\LiveLog.cs" Link="Shared\LiveLog.cs" />
+    <Compile Include="..\src\Updater.cs" Link="Shared\Updater.cs" />
+    <AvaloniaResource Include="..\src\app.ico" Link="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+
+  <!-- libvlc для macOS (Apple Silicon та Intel) — з пакета VideoLAN; у Windows — VLC поруч із програмою або встановлений. -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('osx'))">
+    <PackageReference Include="VideoLAN.LibVLC.Mac" Version="3.1.3.2" />
+  </ItemGroup>
+</Project>

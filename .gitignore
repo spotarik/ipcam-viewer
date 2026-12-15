@@ -1,0 +1,19 @@
+bin/
+dist/
+dist.zip
+.dotnet/
+app/bin/
+app/obj/
+*.user
+.vs/
+
+# Налаштування камер (адреси, зашифровані паролі) і журнали лишаються лише на вашому комп'ютері
+cameras.ini
+**/cameras.ini
+*.log
+*.log.old
+tapo-access.txt
+*.part
+
+# Знімки екрана з ваших камер не публікуються
+screenshot-*.png
