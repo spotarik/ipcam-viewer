@@ -10,10 +10,14 @@ static class UpdateUi
 {
     const string Asset = "CctvViewer-Setup.exe";
     static bool busy, askedThisSession;
+    // Головне вікно (його закриваємо перед встановленням) і чи йде запис.
+    public static Form Main;
+    public static Func<bool> Recording = () => false;
 
-    // Тиха перевірка (при запуску і раз на 12 годин) або з меню (manual: показати й «оновлень немає»).
-    public static void Check(Form owner, bool manual, Func<bool> recording)
+    // Тиха перевірка (при запуску і раз на 12 годин) або кнопкою в налаштуваннях (manual: показати й «оновлень немає»).
+    public static void Check(Form owner, bool manual)
     {
+        var recording = Recording;
         if (busy) return;
         if (!Updater.Enabled)
         {
@@ -112,7 +116,10 @@ static class UpdateUi
                     { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir });
             }
             catch (Exception ex) { MessageBox.Show(owner, "Не вдалося запустити оновлення:\n" + ex.Message, "Камери"); return; }
-            owner.Close(); // записи дописуються, камери відключаються; інсталятор дочекається виходу
+            // Записи дописуються, камери відключаються; інсталятор дочекається виходу програми.
+            var main = Main ?? owner;
+            if (owner != main) owner.Close(); // вікно налаштувань
+            main.BeginInvoke(new Action(main.Close));
         }
     }
 }

@@ -168,6 +168,13 @@ class PlaybackWindow : Window
     readonly ListBox list = new ListBox { Background = new SolidColorBrush(Color.FromRgb(26, 26, 26)) };
     readonly Button playButton = new Button { Content = "⏸", Width = 44 };
     readonly Button saveButton = new Button { Content = "Зберегти на ПК…", Margin = new Thickness(14, 0, 0, 0) };
+    readonly ComboBox speedBox = new ComboBox { Width = 76, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly Button fsButton = new Button { Content = "⛶", Width = 40, Margin = new Thickness(6, 0, 0, 0) };
+    // Швидкість: 2× віддає сама камера (scale 2/1), повільніше — VLC сповільнює відтворення.
+    static readonly double[] Speeds = { 0.25, 0.5, 1, 2 };
+    double speed = 1, posFactor = 1; // posFactor: секунд запису на секунду часу плеєра
+    Control topBar, rightBar; DockPanel centerBox; WindowState normalState;
+    bool vPressed, vDragged; Point vDragStart; double vDragCx, vDragCy;
     SdDownload download;
     readonly DispatcherTimer tick;
     readonly List<Camera> cams = new List<Camera>();
@@ -201,26 +208,53 @@ class PlaybackWindow : Window
         var prev = SmallBtn("◀", "Попередній день"); var next = SmallBtn("▶", "Наступний день");
         var pwd = Link("Пароль акаунта Tapo", null);
 
-        var top = new DockPanel { Margin = new Thickness(8, 8, 8, 8) };
+        var top = new DockPanel { Margin = new Thickness(8, 8, 8, 8) }; topBar = top;
         var topLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         foreach (var c in new Control[] { camBox, prev, datePick, next, pwd }) topLeft.Children.Add(c);
         pwd.Margin = new Thickness(14, 0, 0, 0);
         DockPanel.SetDock(topLeft, Dock.Left); top.Children.Add(topLeft); top.Children.Add(status);
 
-        var right = new DockPanel { Width = 330, Margin = new Thickness(8, 0, 8, 8) };
+        var right = new DockPanel { Width = 330, Margin = new Thickness(8, 0, 8, 8) }; rightBar = right;
         DockPanel.SetDock(countLabel, Dock.Top); right.Children.Add(countLabel); right.Children.Add(list);
 
         var videoBox = new Panel { Background = Brushes.Black };
         videoBox.Children.Add(video); videoBox.Children.Add(hintText);
-        videoBox.PointerWheelChanged += (s, e) => { if (video.ZoomAt(e.GetPosition(video), e.Delta.Y)) e.Handled = true; };
+        videoBox.PointerWheelChanged += (s, e) =>
+        {
+            if (video.ZoomAt(e.GetPosition(video), e.Delta.Y)) e.Handled = true;
+            videoBox.Cursor = video.Zoom >= 1 ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
+        };
+        // Перетягування — зсув наближеного кадру; подвійний клік — повний екран.
+        videoBox.PointerPressed += (s, e) =>
+        {
+            var pt = e.GetCurrentPoint(videoBox);
+            if (!pt.Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount >= 2) { vPressed = false; ToggleFullscreen(); return; }
+            vPressed = true; vDragged = false; vDragStart = pt.Position; vDragCx = video.Cx; vDragCy = video.Cy;
+            e.Pointer.Capture(videoBox);
+        };
+        videoBox.PointerMoved += (s, e) =>
+        {
+            if (!vPressed || video.Zoom < 1) return;
+            var p = e.GetPosition(videoBox);
+            double dx = p.X - vDragStart.X, dy = p.Y - vDragStart.Y;
+            if (!vDragged && Math.Abs(dx) + Math.Abs(dy) < 4) return;
+            vDragged = true;
+            video.Pan(vDragCx, vDragCy, dx, dy);
+        };
+        videoBox.PointerReleased += (s, e) => { vPressed = false; e.Pointer.Capture(null); };
+        speedBox.ItemsSource = Speeds.Select(SpeedText).ToList();
+        speedBox.SelectedIndex = Array.IndexOf(Speeds, 1.0);
+        ToolTip.SetTip(speedBox, "Швидкість відтворення ([ і ] — повільніше / швидше)");
+        ToolTip.SetTip(fsButton, "Повний екран (F11 або подвійний клік по відео; Esc — вийти)");
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 4) };
         ToolTip.SetTip(playButton, "Пауза / продовжити (пробіл)");
         ToolTip.SetTip(saveButton, "Зберегти вибрану подію або проміжок часу у файл MP4 на комп'ютері");
-        controls.Children.Add(playButton); controls.Children.Add(timeLabel); controls.Children.Add(saveButton);
-        controls.Children.Add(new TextBlock { Text = "Клік по шкалі — відтворити з цього місця; колесо — масштаб; перетягування — зсув", Foreground = new SolidColorBrush(Color.FromRgb(120, 120, 120)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
+        controls.Children.Add(playButton); controls.Children.Add(speedBox); controls.Children.Add(fsButton); controls.Children.Add(timeLabel); controls.Children.Add(saveButton);
+        controls.Children.Add(new TextBlock { Text = "Шкала: клік — відтворити звідси, колесо — масштаб. Відео: колесо — наближення, подвійний клік — повний екран", TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Color.FromRgb(120, 120, 120)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) });
         var bottom = new StackPanel { Margin = new Thickness(0, 0, 0, 0) };
         bottom.Children.Add(controls); bottom.Children.Add(timeline);
-        var center = new DockPanel { Margin = new Thickness(8, 0, 0, 8) };
+        var center = new DockPanel { Margin = new Thickness(8, 0, 0, 8) }; centerBox = center;
         DockPanel.SetDock(bottom, Dock.Bottom); center.Children.Add(bottom); center.Children.Add(videoBox);
 
         var dock = new DockPanel();
@@ -245,11 +279,20 @@ class PlaybackWindow : Window
             PlayFrom(ev.Start.AddSeconds(-2));
         };
         playButton.Click += (s, e) => TogglePause();
+        speedBox.SelectionChanged += (s, e) => { if (speedBox.SelectedIndex >= 0) SetSpeed(Speeds[speedBox.SelectedIndex]); };
+        fsButton.Click += (s, e) => ToggleFullscreen();
         saveButton.Click += (s, e) => SaveClicked(null);
         KeyDown += (s, e) =>
         {
             if (e.Key == Key.Space && !(e.Source is ComboBox) && !(e.Source is TextBox)) { TogglePause(); e.Handled = true; }
-            else if (e.Key == Key.Escape) Close();
+            else if (e.Key == Key.F11) { ToggleFullscreen(); e.Handled = true; }
+            else if ((e.Key == Key.OemOpenBrackets || e.Key == Key.OemCloseBrackets) && !(e.Source is TextBox))
+            {
+                int i = speedBox.SelectedIndex + (e.Key == Key.OemCloseBrackets ? 1 : -1);
+                if (i >= 0 && i < Speeds.Length) speedBox.SelectedIndex = i;
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape) { if (WindowState == WindowState.FullScreen) ToggleFullscreen(); else Close(); }
         };
         tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         tick.Tick += (s, e) => UpdatePosition();
@@ -293,7 +336,7 @@ class PlaybackWindow : Window
         return ex.Message;
     }
 
-    static string Where { get { return OperatingSystem.IsMacOS() ? "у Зв'язці ключів macOS" : "для вашого користувача Windows"; } }
+    static string Where { get { return OperatingSystem.IsMacOS() ? "у Зв'язці ключів macOS" : OperatingSystem.IsLinux() ? "у файлі, доступному лише вашому користувачу" : "для вашого користувача Windows"; } }
 
     async System.Threading.Tasks.Task<bool> AskPassword()
     {
@@ -412,6 +455,8 @@ class PlaybackWindow : Window
         StopPlayback(false);
         paused = false; playButton.Content = "⏸";
         playStart = t; timeline.Playhead = t; timeline.InvalidateVisual();
+        video.Zoom = 0; video.Cx = video.Cy = 0.5;
+        double sp = speed; posFactor = sp >= 2 ? 2 : 1;
         timeLabel.Text = t.ToString("HH:mm:ss");
         SetStatus("підключення до відео…");
         ThreadPool.QueueUserWorkItem(_ =>
@@ -422,13 +467,14 @@ class PlaybackWindow : Window
                 string uid = cl.UserId, pw = cl.StreamPassword; // після входу: пароль, який ця камера прийняла
                 long from = cl.LocalToCam(t), to = cl.LocalToCam(t.Date.AddDays(1)) - 1;
                 st = new TapoStream(cl.Host, pw, uid, from, to);
+                if (sp >= 2) st.Scale = "2/1";
                 st.Open();
             }
             catch (Exception ex) { error = Friendly(ex); cl.Log("відео: " + ex.Message); if (st != null) st.Close(); st = null; }
             lock (playLock)
             {
                 if (token != playToken) { if (st != null) st.Close(); return; }
-                if (st != null) StartPlayer(st);
+                if (st != null) { StartPlayer(st); if (sp < 1) LibVlc.libvlc_media_player_set_rate(player, (float)sp); }
             }
             Dispatcher.UIThread.Post(() => { if (token == playToken) { SetStatus(error ?? ""); hintText.IsVisible = player == IntPtr.Zero; } });
         });
@@ -467,6 +513,28 @@ class PlaybackWindow : Window
             });
         }
         if (clear) { video.Clear(); hintText.IsVisible = true; }
+    }
+
+    static string SpeedText(double s) { return s == 0.25 ? "¼×" : s == 0.5 ? "½×" : s.ToString("0", CultureInfo.InvariantCulture) + "×"; }
+
+    void SetSpeed(double s)
+    {
+        if (s == speed) return;
+        bool restart = (s >= 2) != (speed >= 2); // 2× задає камера: потік треба відкрити заново з поточного місця
+        speed = s;
+        if (player == IntPtr.Zero) return;
+        if (restart) { PlayFrom(timeline.Playhead > DateTime.MinValue ? timeline.Playhead : playStart); return; }
+        LibVlc.libvlc_media_player_set_rate(player, (float)s);
+    }
+
+    // Повний екран: лише відео й панель керування; Esc, F11 або подвійний клік — назад.
+    void ToggleFullscreen()
+    {
+        bool on = WindowState != WindowState.FullScreen;
+        if (on) { normalState = WindowState; WindowState = WindowState.FullScreen; }
+        else WindowState = normalState == WindowState.FullScreen ? WindowState.Normal : normalState;
+        topBar.IsVisible = rightBar.IsVisible = !on;
+        centerBox.Margin = on ? new Thickness(0) : new Thickness(8, 0, 0, 8);
     }
 
     void TogglePause()
@@ -539,7 +607,7 @@ class PlaybackWindow : Window
         long ms = LibVlc.libvlc_media_player_get_time(p);
         if (ms > 0)
         {
-            var now = playStart.AddMilliseconds(ms);
+            var now = playStart.AddMilliseconds(ms * posFactor);
             timeLabel.Text = now.ToString("HH:mm:ss");
             timeline.Playhead = now; timeline.InvalidateVisual();
         }

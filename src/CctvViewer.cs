@@ -920,7 +920,7 @@ class MainForm : Form, IMessageFilter
             if (cfg.Cameras.Count == 0) BeginInvoke(new Action(OpenSettings));
             // Нові версії: перша перевірка за 30 с після запуску, далі раз на 12 годин.
             var upd = new System.Windows.Forms.Timer { Interval = 30000 };
-            upd.Tick += (s2, e2) => { upd.Interval = 12 * 3600 * 1000; UpdateUi.Check(this, false, () => recorders.Count > 0); };
+            upd.Tick += (s2, e2) => { upd.Interval = 12 * 3600 * 1000; UpdateUi.Check(this, false); };
             upd.Start();
         };
         FormClosing += (s, e) =>
@@ -933,6 +933,7 @@ class MainForm : Form, IMessageFilter
             if (ptz != null) { ptz.Dispose(); Thread.Sleep(300); }
         };
         Application.AddMessageFilter(this);
+        UpdateUi.Main = this; UpdateUi.Recording = () => recorders.Count > 0;
     }
 
     // Сітка під кількість камер: 1, 2×1, 2×2, 3×2, 3×3, 4×3.
@@ -1053,8 +1054,7 @@ class MainForm : Form, IMessageFilter
         var last = new ToolStripMenuItem("В кінець", null, (s, e) => MoveTile(t, 100));
         var toggle = new ToolStripMenuItem("", null, (s, e) => ToggleCamera(t));
         var settings = new ToolStripMenuItem("Налаштування…", null, (s, e) => BeginInvoke(new Action(OpenSettings)));
-        var update = new ToolStripMenuItem("Перевірити оновлення (версія " + AppInfo.Version + ")…", null, (s, e) => UpdateUi.Check(this, true, () => recorders.Count > 0));
-        menu.Items.AddRange(new ToolStripItem[] { sd, new ToolStripSeparator(), record, snap, new ToolStripSeparator(), folder, photos, new ToolStripSeparator(), BuildDetectionMenu(t), new ToolStripSeparator(), left, right, first, last, new ToolStripSeparator(), toggle, new ToolStripSeparator(), settings, update });
+        menu.Items.AddRange(new ToolStripItem[] { sd, new ToolStripSeparator(), record, snap, new ToolStripSeparator(), folder, photos, new ToolStripSeparator(), BuildDetectionMenu(t), new ToolStripSeparator(), left, right, first, last, new ToolStripSeparator(), toggle, new ToolStripSeparator(), settings });
         menu.Opening += (s, e) =>
         {
             int i = tiles.IndexOf(t);

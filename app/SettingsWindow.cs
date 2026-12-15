@@ -10,6 +10,9 @@ using Avalonia.Threading;
 
 class SettingsWindow : Window
 {
+    // Перевірка оновлень (задає головне вікно): власник повідомлень — це вікно.
+    public static Action<Window> CheckUpdates;
+
     public readonly List<Camera> Cameras = new List<Camera>();
     readonly ListBox list = new ListBox();
     readonly TextBox name = new TextBox(), host = new TextBox(), user = new TextBox(), pass = new TextBox { PasswordChar = '•' }, main = new TextBox(), sub = new TextBox();
@@ -85,6 +88,10 @@ class SettingsWindow : Window
         var bottom = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Margin = new Thickness(12, 6, 12, 12) };
         var ok = new Button { Content = "Зберегти", IsDefault = true, MinWidth = 100, HorizontalContentAlignment = HorizontalAlignment.Center };
         var cancel = new Button { Content = "Скасувати", IsCancel = true, MinWidth = 100, HorizontalContentAlignment = HorizontalAlignment.Center };
+        // Оновлення програми — ліворуч від «Зберегти».
+        var update = new Button { Content = "Перевірити оновлення (версія " + AppInfo.Version + ")", Margin = new Thickness(0, 0, 24, 0) };
+        update.Click += (s, e) => { var h = CheckUpdates; if (h != null) h(this); };
+        bottom.Children.Add(update);
         bottom.Children.Add(ok); bottom.Children.Add(cancel);
 
         var dock = new DockPanel();

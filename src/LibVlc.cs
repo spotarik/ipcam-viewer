@@ -27,6 +27,8 @@ static class LibVlc
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern void libvlc_video_set_key_input(IntPtr mp, uint on);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern void libvlc_audio_set_mute(IntPtr mp, int status);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int libvlc_audio_get_track(IntPtr mp);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int libvlc_media_player_set_rate(IntPtr mp, float rate);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern float libvlc_media_player_get_rate(IntPtr mp);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int libvlc_audio_set_track(IntPtr mp, int track);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int libvlc_video_get_size(IntPtr mp, uint num, out uint w, out uint h);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int libvlc_video_take_snapshot(IntPtr mp, uint num, byte[] path, uint w, uint h);

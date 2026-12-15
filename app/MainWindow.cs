@@ -144,6 +144,7 @@ class MainWindow : Window
 
     public MainWindow(Config cfg, IntPtr vlc)
     {
+        SettingsWindow.CheckUpdates = w => CheckUpdates(true, w);
         this.cfg = cfg; this.vlc = vlc;
         Title = "Камери"; Background = Brushes.Black;
         Width = 1280; Height = 760; MinWidth = 400; MinHeight = 260;
@@ -291,8 +292,7 @@ class MainWindow : Window
         var last = Item("В кінець", () => MoveTile(t, 100));
         var toggle = Item("", () => ToggleCamera(t));
         var settings = Item("Налаштування…", OpenSettings);
-        var update = Item("Перевірити оновлення (версія " + AppInfo.Version + ")…", () => CheckUpdates(true));
-        foreach (var x in new Control[] { sd, new Separator(), record, snap, new Separator(), folder, photos, new Separator(), BuildDetectionMenu(t), new Separator(), left, right, first, last, new Separator(), toggle, new Separator(), settings, update })
+        foreach (var x in new Control[] { sd, new Separator(), record, snap, new Separator(), folder, photos, new Separator(), BuildDetectionMenu(t), new Separator(), left, right, first, last, new Separator(), toggle, new Separator(), settings })
             menu.Items.Add(x);
         menu.Opening += (s, e) =>
         {
@@ -569,13 +569,15 @@ class MainWindow : Window
     // ---- Налаштування ----
     // Оновлення: на Mac — повідомлення й сторінка завантаження (нову програму перетягують у «Програми» замість старої).
     bool updateBusy, updateAsked;
-    void CheckUpdates(bool manual)
+    void CheckUpdates(bool manual) { CheckUpdates(manual, this); }
+    void CheckUpdates(bool manual, Window owner)
     {
         if (updateBusy) return;
-        if (!Updater.Enabled) { if (manual) _ = MessageWindow.Show(this, "Версія " + AppInfo.Version + ".\n\nАвтооновлення в цій збірці вимкнене (не вказано репозиторій GitHub)."); return; }
+        if (!Updater.Enabled) { if (manual) _ = MessageWindow.Show(owner, "Версія " + AppInfo.Version + ".\n\nАвтооновлення в цій збірці вимкнене (не вказано репозиторій GitHub)."); return; }
         updateBusy = true;
-        string suffix = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "-mac-arm64.zip" : "-mac-x64.zip";
-        if (!OperatingSystem.IsMacOS()) suffix = "-Setup.exe";
+        bool arm = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+        string suffix = OperatingSystem.IsMacOS() ? (arm ? "-mac-arm64.zip" : "-mac-x64.zip")
+            : OperatingSystem.IsLinux() ? (arm ? "-linux-arm64.tar.gz" : "-linux-x64.tar.gz") : "-Setup.exe";
         ThreadPool.QueueUserWorkItem(_ =>
         {
             UpdateInfo u = null; string error = null;
@@ -583,18 +585,60 @@ class MainWindow : Window
             Dispatcher.UIThread.Post(async () =>
             {
                 updateBusy = false;
-                if (error != null) { if (manual) await MessageWindow.Show(this, "Не вдалося перевірити оновлення:\n" + error); return; }
-                if (u == null) { if (manual) await MessageWindow.Show(this, "У вас найновіша версія (" + AppInfo.Version + ")."); return; }
+                if (error != null) { if (manual) await MessageWindow.Show(owner, "Не вдалося перевірити оновлення:\n" + error); return; }
+                if (u == null) { if (manual) await MessageWindow.Show(owner, "У вас найновіша версія (" + AppInfo.Version + ")."); return; }
                 if (!manual && updateAsked) return;
                 updateAsked = true;
                 string notes = Updater.ShortNotes(u, 700);
-                string answer = await MessageWindow.Show(this, "Доступна нова версія " + u.Version + " (у вас " + AppInfo.Version + ")." + (notes.Length > 0 ? "\n\n" + notes : "") +
+                if (OperatingSystem.IsLinux()) { LinuxUpdate(owner, u, notes); return; }
+                string answer = await MessageWindow.Show(owner, "Доступна нова версія " + u.Version + " (у вас " + AppInfo.Version + ")." + (notes.Length > 0 ? "\n\n" + notes : "") +
                     "\n\nВідкрити сторінку завантаження? Завантажте архів, розпакуйте й перетягніть «Камери» в «Програми» із заміною. Налаштування камер збережуться.",
                     "Відкрити сторінку", "Пізніше");
                 if (answer == "Відкрити сторінку") Shell.OpenUrl(string.IsNullOrEmpty(u.PageUrl) ? AppInfo.ReleasesPage : u.PageUrl);
             });
         });
     }
+    // Linux: завантажити архів, перевірити, розпакувати й запустити його install.sh --update (він дочекається виходу
+    // програми, замінить файли в ~/.local/share/CctvViewer і відкриє нову версію). Налаштування лежать окремо, у ~/.config.
+    async void LinuxUpdate(Window owner, UpdateInfo u, string notes)
+    {
+        string warn = recorders.Count > 0 ? "\n\nЗараз іде запис: він зупиниться, записане лишиться." : "";
+        string answer = await MessageWindow.Show(owner, "Доступна нова версія " + u.Version + " (у вас " + AppInfo.Version + ")." + (notes.Length > 0 ? "\n\n" + notes : "") +
+            "\n\nОновити зараз? Програма завантажить оновлення, закриється на кілька секунд і відкриється знову. Налаштування камер збережуться." + warn,
+            "Оновити", "Пізніше");
+        if (answer != "Оновити") return;
+        updateBusy = true;
+        string error = null, script = null;
+        await System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                string file = Updater.Download(u, null);
+                string dir = Path.Combine(Path.GetDirectoryName(file), "unpacked");
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                Directory.CreateDirectory(dir);
+                var tar = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("tar") { ArgumentList = { "-xzf", file, "-C", dir }, UseShellExecute = false });
+                tar.WaitForExit();
+                if (tar.ExitCode != 0) throw new Exception("не вдалося розпакувати архів");
+                var found = Directory.GetFiles(dir, "install.sh", SearchOption.AllDirectories); script = found.Length > 0 ? found[0] : null;
+                if (script == null) throw new Exception("в архіві немає install.sh");
+            }
+            catch (Exception ex) { error = ex.Message; }
+        });
+        updateBusy = false;
+        if (error != null) { await MessageWindow.Show(owner, "Не вдалося оновити: " + error); return; }
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("setsid") { UseShellExecute = false };
+            foreach (var a in new[] { "bash", script, "--update", Environment.ProcessId.ToString() }) psi.ArgumentList.Add(a);
+            try { System.Diagnostics.Process.Start(psi); }
+            catch { psi.FileName = "bash"; psi.ArgumentList.RemoveAt(0); System.Diagnostics.Process.Start(psi); } // без setsid
+        }
+        catch (Exception ex) { await MessageWindow.Show(owner, "Не вдалося запустити оновлення: " + ex.Message); return; }
+        if (owner != this) owner.Close();
+        Close();
+    }
+
     async void OpenSettings()
     {
         if (fullscreen) ToggleFullscreen();

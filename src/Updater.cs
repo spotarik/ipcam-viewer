@@ -10,7 +10,7 @@ using System.Text;
 
 static class AppInfo
 {
-    public const string Version = "2.0.0";
+    public const string Version = "2.1.0";
     // Репозиторій «власник/назва» на GitHub, де лежать випуски (Releases). Порожньо — оновлення вимкнені.
     public const string Repo = "spotarik/ipcam-viewer";
     public static string ReleasesPage { get { return "https://github.com/" + Repo + "/releases/latest"; } }

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Кросплатформна версія (Windows і macOS): інтерфейс Avalonia, відео — libvlc 3.x.
+  <!-- Кросплатформна версія (macOS і Linux, працює й у Windows): інтерфейс Avalonia, відео — libvlc 3.x.
        Протокол Tapo, ONVIF, налаштування й запис — спільні файли з ../src. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -12,7 +12,7 @@
     <AssemblyName>CctvViewer</AssemblyName>
     <RootNamespace>CctvViewer</RootNamespace>
     <Product>Камери</Product>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <ApplicationIcon>..\src\app.ico</ApplicationIcon>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>

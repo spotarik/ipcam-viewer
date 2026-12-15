@@ -34,7 +34,7 @@ static class Program
 }
 
 // Де лежать налаштування: у Windows — поруч із програмою (як у попередній версії),
-// у macOS — у ~/Library/Application Support/CctvViewer (усередину .app писати не можна).
+// у macOS — у ~/Library/Application Support/CctvViewer (усередину .app писати не можна), у Linux — у ~/.config/CctvViewer.
 static class AppPaths
 {
     public static string DataDir
@@ -47,7 +47,21 @@ static class AppPaths
                 Directory.CreateDirectory(d);
                 return d;
             }
+            if (OperatingSystem.IsLinux())
+            {
+                var d = Path.Combine(LinuxConfigHome, "CctvViewer");
+                Directory.CreateDirectory(d);
+                return d;
+            }
             return AppContext.BaseDirectory;
+        }
+    }
+    public static string LinuxConfigHome
+    {
+        get
+        {
+            var x = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            return string.IsNullOrEmpty(x) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config") : x;
         }
     }
     public static string ConfigFile { get { return Path.Combine(DataDir, "cameras.ini"); } }
@@ -92,15 +106,18 @@ static class VlcInit
             {
                 Program.VlcError = OperatingSystem.IsWindows()
                     ? "Не знайдено VLC (64-біт). Встановіть VLC 3.x з videolan.org."
+                    : OperatingSystem.IsLinux()
+                    ? "Не знайдено бібліотеку VLC (libvlc.so.5). Встановіть VLC із пакетів системи:\n\nUbuntu, Debian, Mint:  sudo apt install vlc\nFedora (з RPM Fusion):  sudo dnf install vlc\nArch, Manjaro:  sudo pacman -S vlc\nopenSUSE:  sudo zypper install vlc\n\nVLC зі Snap чи Flatpak не підходить: йому потрібна бібліотека в системі."
                     : "Не знайдено бібліотеку VLC усередині програми.";
                 return;
             }
             NativeLibrary.SetDllImportResolver(typeof(LibVlc).Assembly, (name, asm, path) =>
             {
                 if (name != "libvlc") return IntPtr.Zero;
-                return NativeLibrary.Load(Path.Combine(libDir, OperatingSystem.IsWindows() ? "libvlc.dll" : "libvlc.dylib"));
+                return NativeLibrary.Load(Path.Combine(libDir, OperatingSystem.IsWindows() ? "libvlc.dll" : OperatingSystem.IsLinux() ? "libvlc.so.5" : "libvlc.dylib"));
             });
             if (OperatingSystem.IsWindows()) LibVlc.SetDllDirectory(libDir); // libvlccore.dll поруч
+            else if (OperatingSystem.IsLinux()) { } // системний VLC сам знаходить libvlccore і модулі
             else
             {
                 // У macOS libvlc шукає модулі за змінною середовища.
@@ -123,6 +140,13 @@ static class VlcInit
         {
             foreach (var d in new[] { dir, Path.Combine(dir, "vlc"), Path.Combine(dir, "..", "bin", "vlc"), @"C:\Program Files\VideoLAN\VLC" })
                 if (File.Exists(Path.Combine(d, "libvlc.dll"))) return Path.GetFullPath(d);
+            return null;
+        }
+        if (OperatingSystem.IsLinux())
+        {
+            // VLC із пакетів дистрибутива (apt, dnf, pacman, zypper).
+            foreach (var d in new[] { Path.Combine(dir, "lib"), "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/local/lib", "/lib/x86_64-linux-gnu", "/lib/aarch64-linux-gnu" })
+                if (File.Exists(Path.Combine(d, "libvlc.so.5"))) return d;
             return null;
         }
         string rid = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "osx-arm64" : "osx-x64";

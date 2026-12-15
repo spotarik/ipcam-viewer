@@ -1,7 +1,8 @@
-﻿// Шифрування паролів у cameras.ini.
+// Шифрування паролів у cameras.ini.
 // Windows: DPAPI (ключ — обліковий запис Windows, рядок «dpapi:…»).
 // macOS: випадковий ключ у зв'язці ключів (Keychain) (Keychain) поточного користувача, пароль шифрується AES + HMAC (рядок «mac:…»).
-// В обох випадках файл, скопійований на інший комп'ютер чи іншому користувачеві, паролів не розкриє.
+// Linux: випадковий ключ у файлі ~/.config/CctvViewer/.key (доступ лише власнику), пароль шифрується так само (рядок «lnx:…»).
+// В усіх випадках файл, скопійований на інший комп'ютер чи іншому користувачеві, паролів не розкриє.
 using System;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -13,7 +14,7 @@ static class Secrets
     {
         if (string.IsNullOrEmpty(pass)) return "";
 #if XPLAT
-        if (!OperatingSystem.IsWindows()) return MacProtect(pass);
+        if (!OperatingSystem.IsWindows()) return (OperatingSystem.IsLinux() ? "lnx:" : "mac:") + MacProtect(pass);
 #endif
         var data = ProtectedData.Protect(Encoding.UTF8.GetBytes(pass), null, DataProtectionScope.CurrentUser);
         return "dpapi:" + Convert.ToBase64String(data);
@@ -33,7 +34,8 @@ static class Secrets
                 return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(val.Substring(6)), null, DataProtectionScope.CurrentUser));
             }
 #if XPLAT
-            if (val.StartsWith("mac:")) return OperatingSystem.IsWindows() ? "" : MacUnprotect(val.Substring(4));
+            if (val.StartsWith("mac:")) return OperatingSystem.IsMacOS() ? MacUnprotect(val.Substring(4)) : "";
+            if (val.StartsWith("lnx:")) return OperatingSystem.IsLinux() ? MacUnprotect(val.Substring(4)) : "";
 #endif
         }
         catch { return ""; } // файл з іншого комп'ютера чи користувача — пароль треба ввести знову
@@ -54,7 +56,7 @@ static class Secrets
         using (var aes = Aes.Create()) { aes.Key = Sub(key, 0); enc = aes.EncryptCbc(Encoding.UTF8.GetBytes(pass), iv); }
         var body = Cat(iv, enc);
         var tag = HMACSHA256.HashData(Sub(key, 32), body);
-        return "mac:" + Convert.ToBase64String(Cat(body, tag));
+        return Convert.ToBase64String(Cat(body, tag));
     }
 
     static string MacUnprotect(string b64)
@@ -80,6 +82,7 @@ static class Secrets
         lock (typeof(Secrets))
         {
             if (macKey != null) return macKey;
+            if (OperatingSystem.IsLinux()) return macKey = FileKey(create);
             byte[] s = Encoding.UTF8.GetBytes(Service), a = Encoding.UTF8.GetBytes(Account);
             uint len; IntPtr data, item;
             int st = SecKeychainFindGenericPassword(IntPtr.Zero, (uint)s.Length, s, (uint)a.Length, a, out len, out data, out item);
@@ -100,6 +103,21 @@ static class Secrets
             if (newItem != IntPtr.Zero) CFRelease(newItem);
             return macKey = key;
         }
+    }
+
+    // Linux: ключ у файлі, який може читати лише власник (у системі немає спільної «зв'язки ключів» без додаткових пакетів).
+    static byte[] FileKey(bool create)
+    {
+        var x = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        string dir = System.IO.Path.Combine(string.IsNullOrEmpty(x) ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config") : x, "CctvViewer");
+        string file = System.IO.Path.Combine(dir, ".key");
+        if (System.IO.File.Exists(file)) { var k = System.IO.File.ReadAllBytes(file); if (k.Length == 64) return k; }
+        if (!create) return null;
+        System.IO.Directory.CreateDirectory(dir);
+        var key = RandomNumberGenerator.GetBytes(64);
+        using (var fs = new System.IO.FileStream(file, new System.IO.FileStreamOptions { Mode = System.IO.FileMode.Create, Access = System.IO.FileAccess.Write, UnixCreateMode = System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite }))
+            fs.Write(key, 0, key.Length);
+        return key;
     }
 
     const string Security = "/System/Library/Frameworks/Security.framework/Security";

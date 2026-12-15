@@ -100,7 +100,10 @@ class SettingsForm : Form
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(10, 6, 10, 10) };
         var cancel = new Button { Text = "Скасувати", DialogResult = DialogResult.Cancel, AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
         var ok = new Button { Text = "Зберегти", AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
-        bottom.Controls.Add(cancel); bottom.Controls.Add(ok);
+        // Ліворуч від «Зберегти»: оновлення програми.
+        var update = new Button { Text = "Перевірити оновлення (версія " + AppInfo.Version + ")", AutoSize = true, Padding = new Padding(8, 2, 8, 2), Margin = new Padding(3, 3, 24, 3) };
+        update.Click += (s, e) => UpdateUi.Check(this, true);
+        bottom.Controls.Add(cancel); bottom.Controls.Add(ok); bottom.Controls.Add(update);
         AcceptButton = ok; CancelButton = cancel;
 
         Controls.Add(fields); Controls.Add(left); Controls.Add(bottom);

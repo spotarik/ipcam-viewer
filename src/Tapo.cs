@@ -957,7 +957,9 @@ class TapoStream : IDisposable
 {
     const string ClientBoundary = "--client-stream-boundary--";
     const int Window = 500;
-    public static string Scale = "1/1"; // швидкість передачі з карти
+    // Швидкість передачі з карти: "1/1" — звичайна, "2/1" — удвічі швидше (камера сама проріджує час, мітки кадрів — у реальному часі).
+    // Інші значення камери Tapo не виконують як слід: "1/2" іде як звичайна, "4/1" стоїть.
+    public string Scale = "1/1";
     readonly string host, password, userId;
     readonly long start, end;
     TcpClient tcp; Stream net, raw; // net — буферизоване читання, raw — запис (BufferedStream не дозволяє писати, поки в ньому є непрочитане)
