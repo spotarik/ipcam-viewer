@@ -33,6 +33,10 @@ class Camera
 
 class Config
 {
+    // Буфер кадру RTSP. Ключові кадри основного потоку C530WS бувають ~800 КБ, а типово VLC бере 250 КБ:
+    // кадр обрізався, і картинка «розсипалася» до наступного ключового кадру (кілька секунд).
+    public const int RtspFrameBuffer = 4000000;
+
     public const int MaxCameras = 10;
     public List<Camera> Cameras = new List<Camera>();
     public string Path;

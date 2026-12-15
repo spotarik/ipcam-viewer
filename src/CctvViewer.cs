@@ -657,8 +657,8 @@ class CameraView : Panel
                 Release();
                 if (!wanted) return;
                 media = LibVlc.libvlc_media_new_location(vlc, LibVlc.Utf8(url));
-                LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-tcp"));
-                LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":network-caching=500"));
+                LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-tcp")); LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-frame-buffer-size=" + Config.RtspFrameBuffer));
+                LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":network-caching=1000")); // запас на короткі затримки Wi-Fi
                 bool withAudio = audio && !muted;
                 if (!withAudio) LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":no-audio"));
                 hasAudio = withAudio;

@@ -39,7 +39,7 @@ class Recorder
         // це дрібниця для процесора, зате MP4 відкривається будь-яким програвачем і телефоном.
         string dst = File.Replace("\\", "/");
         media = LibVlc.libvlc_media_new_location(vlc, LibVlc.Utf8(Config.Url(cam, false)));
-        LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-tcp"));
+        LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-tcp")); LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-frame-buffer-size=" + Config.RtspFrameBuffer));
         LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":network-caching=1000"));
         LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":sout=#transcode{acodec=mp4a,ab=64,channels=1,samplerate=16000}:std{access=file,mux=mp4,dst=\"" + dst + "\"}"));
         LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":sout-all"));

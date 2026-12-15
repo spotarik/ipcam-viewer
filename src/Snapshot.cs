@@ -43,7 +43,7 @@ static class Snapshots
         }
         string path = NewPath(cam);
         IntPtr media = LibVlc.libvlc_media_new_location(hidden, LibVlc.Utf8(Config.Url(cam, false)));
-        LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-tcp"));
+        LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-tcp")); LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":rtsp-frame-buffer-size=" + Config.RtspFrameBuffer));
         LibVlc.libvlc_media_add_option(media, LibVlc.Utf8(":network-caching=300"));
         IntPtr player = LibVlc.libvlc_media_player_new_from_media(media);
         try
