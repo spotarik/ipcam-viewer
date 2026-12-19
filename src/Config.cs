@@ -37,7 +37,7 @@ class Config
     // кадр обрізався, і картинка «розсипалася» до наступного ключового кадру (кілька секунд).
     public const int RtspFrameBuffer = 4000000;
 
-    public const int MaxCameras = 10;
+    public const int MaxCameras = 12; // сітка 4×3 без порожніх клітинок
     public List<Camera> Cameras = new List<Camera>();
     public string Path;
     public bool NeedsSave; // у файлі був пароль відкритим текстом — перезаписати зашифрованим
