@@ -429,6 +429,8 @@ class TapoClient
             foreach (var line in File.ReadAllLines(AuthStatePath))
             {
                 var p = line.Split('|');
+                // Який варіант входу SPAKE2+ спрацював: інакше після перезапуску C520WS знову отримувала б кілька хибних спроб.
+                if (p.Length == 3 && p[1] == "choice") { int c; if (int.TryParse(p[2], out c)) lock (tpapChoice) tpapChoice[p[0]] = c; continue; }
                 if (p.Length < 4) continue;
                 AuthKind k;
                 if (!Enum.TryParse(p[1], out k)) continue;
@@ -445,10 +447,13 @@ class TapoClient
         try
         {
             File.WriteAllLines(AuthStatePath, auth.Where(kv => kv.Value.Kind == AuthKind.Rejected || kv.Value.Kind == AuthKind.Locked)
-                .Select(kv => kv.Key + "|" + kv.Value.Kind + "|" + kv.Value.TriesLeft + "|" + kv.Value.Until.Ticks + "|" + (kv.Value.Message ?? "").Replace("|", "/")).ToArray(), Encoding.UTF8);
+                .Select(kv => kv.Key + "|" + kv.Value.Kind + "|" + kv.Value.TriesLeft + "|" + kv.Value.Until.Ticks + "|" + (kv.Value.Message ?? "").Replace("|", "/"))
+                .Concat(Choices()).ToArray(), Encoding.UTF8);
         }
         catch { }
     }
+
+    static string[] Choices() { lock (tpapChoice) return tpapChoice.Select(kv => kv.Key + "|choice|" + kv.Value).ToArray(); }
 
     public static AuthInfo AuthOf(string host)
     {
@@ -537,7 +542,9 @@ class TapoClient
             try
             {
                 LoginWith(k % 2 == 0 ? TapoCrypto.Md5Hex(p) : TapoCrypto.Sha256HexUpper(p));
-                lock (tpapChoice) tpapChoice[Host] = k;
+                bool changed;
+                lock (tpapChoice) { int old; changed = !tpapChoice.TryGetValue(Host, out old) || old != k; tpapChoice[Host] = k; }
+                if (changed) lock (auth) { if (!authLoaded) LoadAuth(); SaveAuth(); }
                 usedPassword = p;
                 lock (knownPassword) knownPassword[Host] = p;
                 Log("вхід виконано (" + PasswordName(p) + ")");

@@ -11,7 +11,7 @@ sealed class TsAudioFix
 {
     const int Pkt = 188;
     readonly byte[] pend = new byte[Pkt]; int pendLen; // неповний пакет з попереднього шматка
-    int pmtPid = -1, audioPid = -1;
+    int pmtPid = -1, audioPid = -1, videoPid = -1;
     readonly MemoryStream pes = new MemoryStream(); // поточний PES звуку
     // Попередній PES чекає наступного: за різницею їхніх PTS видно частоту (8 чи 16 кГц).
     byte[] prevSamples; long prevPts = -1;
@@ -74,6 +74,7 @@ sealed class TsAudioFix
             pes.Write(b, p, end - p);
             return;
         }
+        else if (pid == videoPid && pusi && (afc & 1) != 0) VideoPes(b, p, end);
         o.Write(b, at, Pkt);
     }
 
@@ -103,7 +104,11 @@ sealed class TsAudioFix
                 body.Write(new byte[] { 0x05, 0x04, (byte)'B', (byte)'S', (byte)'S', (byte)'D' }, 0, 6);
                 body.Write(b, q + 5, il);
             }
-            else body.Write(b, q, 5 + il);
+            else
+            {
+                if (type == 0x1b || type == 0x24 || type == 0x02) videoPid = epid; // H.264 / H.265 / MPEG-2
+                body.Write(b, q, 5 + il);
+            }
             q += 5 + il;
         }
         if (!changed) return null;
@@ -145,8 +150,35 @@ sealed class TsAudioFix
                 rate = r < 11000 ? 8000 : r < 20000 ? 16000 : r < 28000 ? 24000 : 32000;
             }
         }
-        if (prevSamples != null && rate > 0) EmitPes(o, prevSamples, prevPts);
+        if (prevSamples != null && rate > 0) EmitPes(o, prevSamples, AudioPts(prevPts, prevSamples.Length));
         prevSamples = samples; prevPts = pts;
+    }
+
+    // Мітки часу звуку. Камера інколи стрибає PTS звуку на кілька секунд уперед, хоча самі відліки йдуть без пропусків
+    // (C530WS: +4,2 с посеред запису). VLC тоді чекає «майбутній» звук, і картинка застигає до кінця відтворення.
+    // Тож PTS рахуємо самі — від першого PTS і кількості відліків — і звіряємо з відео: заново прив'язуємося
+    // лише тоді, коли наш лічильник розійшовся з відео, а PTS камери з ним узгоджений (новий відрізок, перемотка).
+    long clock = -1, lastVideoPts = -1;
+    const long Wrap = 1L << 33;
+    static long Diff(long a, long b) { long d = (a - b) & (Wrap - 1); return d >= Wrap / 2 ? d - Wrap : d; }
+    long AudioPts(long src, int count)
+    {
+        if (clock < 0) clock = src;
+        else if (Math.Abs(Diff(src, clock)) > 45000) // розбіжність понад 0,5 с
+        {
+            bool oursOk = lastVideoPts < 0 || Math.Abs(Diff(clock, lastVideoPts)) < 180000;
+            bool srcOk = lastVideoPts < 0 || Math.Abs(Diff(src, lastVideoPts)) < 180000;
+            if (lastVideoPts < 0 || srcOk || !oursOk) clock = srcOk || lastVideoPts < 0 ? src : lastVideoPts;
+        }
+        long pts = clock;
+        clock = (clock + (long)count * 90000 / rate) & (Wrap - 1);
+        return pts;
+    }
+
+    void VideoPes(byte[] b, int p, int end)
+    {
+        if (p + 14 > end || b[p] != 0 || b[p + 1] != 0 || b[p + 2] != 1 || (b[p + 7] & 0x80) == 0) return;
+        lastVideoPts = ((long)(b[p + 9] & 0x0e) << 29) | ((long)b[p + 10] << 22) | ((long)(b[p + 11] & 0xfe) << 14) | ((long)b[p + 12] << 7) | ((long)b[p + 13] >> 1);
     }
 
     static readonly short[] Ulaw = BuildUlaw();
@@ -178,6 +210,24 @@ sealed class TsAudioFix
     static readonly byte[] Rev = BuildRev();
     static byte[] BuildRev() { var r = new byte[256]; for (int i = 0; i < 256; i++) { int x = 0; for (int k = 0; k < 8; k++) if ((i & (1 << k)) != 0) x |= 0x80 >> k; r[i] = (byte)x; } return r; }
 
+    // Фільтр для підняття частоти: sinc з вікном Блекмана, зріз на 0,45 від вхідної частоти (3,6 кГц для 8 кГц).
+    // Taps відліків входу на кожен вихідний; історія переходить між PES, тож на їхніх межах немає клацань.
+    const int Taps = 16;
+    float[] taps, hist; int tapsUp, histPos;
+    static float[] Lowpass(int up)
+    {
+        int n = Taps * up; var h = new float[n];
+        double fc = 0.45 / up, c = (n - 1) / 2.0;
+        for (int i = 0; i < n; i++)
+        {
+            double x = i - c;
+            double sinc = x == 0 ? 2 * fc : Math.Sin(2 * Math.PI * fc * x) / (Math.PI * x);
+            double win = 0.42 - 0.5 * Math.Cos(2 * Math.PI * i / (n - 1)) + 0.08 * Math.Cos(4 * Math.PI * i / (n - 1));
+            h[i] = (float)(sinc * win * up);
+        }
+        return h;
+    }
+
     void EmitPes(MemoryStream o, byte[] ulaw, long pts)
     {
         int up = 48000 / rate;
@@ -188,13 +238,18 @@ sealed class TsAudioFix
         pl[0] = (byte)(size >> 8); pl[1] = (byte)size; pl[2] = 0; pl[3] = 0;
         int w = 4;
         var tab = Alaw ? Alawt : Ulaw;
+        if (taps == null || tapsUp != up) { taps = Lowpass(up); tapsUp = up; hist = new float[Taps]; histPos = 0; }
         for (int i = 0; i < ulaw.Length; i++)
         {
-            int cur = tab[ulaw[i]];
-            int next = i + 1 < ulaw.Length ? tab[ulaw[i + 1]] : cur;
+            hist[histPos] = tab[ulaw[i]];
             for (int k = 0; k < up; k++)
             {
-                int v = cur + (next - cur) * k / up; // лінійна інтерполяція до 48 кГц
+                // Багатофазний фільтр: відліки між вихідними точками рахуються через низькочастотний фільтр,
+                // а не лінійно — лінійна інтерполяція лишала дзеркальні частоти 4–8 кГц, які чути як скрип.
+                float acc = 0;
+                for (int j = 0, h = histPos; j < Taps; j++, h = h == 0 ? Taps - 1 : h - 1) acc += taps[k + j * up] * hist[h];
+                int v = (int)Math.Round(acc);
+                if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
                 int s = v & 0xffff;
                 pl[w] = Rev[s & 0xff]; pl[w + 1] = Rev[s >> 8];
                 pl[w + 2] = Rev[(s & 0x0f) << 4];
@@ -202,6 +257,7 @@ sealed class TsAudioFix
                 pl[w + 4] = Rev[(s >> 12) & 0x0f];
                 w += 5;
             }
+            histPos = (histPos + 1) % Taps;
         }
         // PES (private_stream_1) з тим самим PTS.
         int pesLen = 3 + 5 + pl.Length;
